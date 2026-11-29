@@ -31,6 +31,7 @@ let lastReceiptData = null;
 // ─── INITIALIZATION ──────────────────────────────────────────────────────────
 document.addEventListener("DOMContentLoaded", async () => {
   initWebSpeech();
+  renderSampleCommandsGuide();
   await loadShopSettings();
   updateGreeting();
   await refreshAllData();
@@ -368,6 +369,7 @@ function changeVoiceLanguage() {
   if (speechRecognition && isSessionActive) {
     speechRecognition.lang = lang;
   }
+  renderSampleCommandsGuide();
 }
 
 function toggleContinuousListening() {
@@ -474,6 +476,153 @@ function isNoiseFragment(text) {
   const fillers = ["go", "go.", "ok", "yes", "no", "uh", "um", "ah", "ha", "the", "a", "an", "and", "so", "oh"];
   if (fillers.includes(cleaned.toLowerCase())) return true;
   return false;
+}
+
+// ─── SAMPLE COMMANDS GUIDE DATA (16 TOTAL, 4 PER LANGUAGE) ───
+const SAMPLE_COMMANDS_DATA = {
+  "en-IN": [
+    {
+      action: "Record a Sale",
+      icon: "🛒",
+      phrase: "Sold 2 packets of milk and 1 kg sugar",
+      meaning: "Multi-item sale with automatic stock deduction"
+    },
+    {
+      action: "Add Incoming Stock",
+      icon: "📥",
+      phrase: "Received 20 packets of milk today",
+      meaning: "Wholesale restock arrival"
+    },
+    {
+      action: "Record Customer Credit",
+      icon: "📒",
+      phrase: "Ravi bought goods worth 500 on credit",
+      meaning: "Record ₹500 udhaar for Ravi"
+    },
+    {
+      action: "Daily Summary",
+      icon: "📊",
+      phrase: "What are today's sales and profit?",
+      meaning: "Sales, expenses and estimated gross profit"
+    }
+  ],
+  "kn-IN": [
+    {
+      action: "ಮಾರಾಟ ದಾಖಲಿಸಿ (Sale)",
+      icon: "🛒",
+      phrase: "2 ಪ್ಯಾಕೆಟ್ ಹಾಲು ಮಾರಾಟವಾಗಿದೆ",
+      meaning: "Sold 2 packets of milk"
+    },
+    {
+      action: "ಸ್ಟಾಕ್ ಸೇರಿಸಿ (Restock)",
+      icon: "📥",
+      phrase: "ಹಾಲು 10 ಪ್ಯಾಕೆಟ್ ಬಂತು",
+      meaning: "Received 10 packets of milk"
+    },
+    {
+      action: "ಉದ್ಧಾರ ಬರೆಯಿರಿ (Credit)",
+      icon: "📒",
+      phrase: "Suresh ge 300 rupayi udhar bari",
+      meaning: "Record ₹300 credit for Suresh"
+    },
+    {
+      action: "ಸ್ಟಾಕ್ ಪರಿಶೀಲಿಸಿ (Stock Check)",
+      icon: "🥛",
+      phrase: "ಹಾಲು ಎಷ್ಟು ಉಳಿದಿದೆ?",
+      meaning: "Check milk stock remaining"
+    }
+  ],
+  "hi-IN": [
+    {
+      action: "बिक्री दर्ज करें (Sale)",
+      icon: "🛒",
+      phrase: "5 packet maggi becha 70 rupaye mein",
+      meaning: "Sold 5 packets Maggi for ₹70"
+    },
+    {
+      action: "स्टॉक आवक (Restock)",
+      icon: "📥",
+      phrase: "15 packet doodh aaya",
+      meaning: "Received 15 packets milk"
+    },
+    {
+      action: "उधार खाता लिखें (Credit)",
+      icon: "📒",
+      phrase: "Ramesh ko 200 rupaye ka udhaar likho",
+      meaning: "Record ₹200 credit for Ramesh"
+    },
+    {
+      action: "उधार बाकी चेक (Balance)",
+      icon: "📊",
+      phrase: "Ravi का कितना उधार बाकी है",
+      meaning: "Check Ravi's outstanding balance"
+    }
+  ],
+  "ta-IN": [
+    {
+      action: "விற்பனை பதிவு (Sale)",
+      icon: "🛒",
+      phrase: "2 பாக்கெட் பால் விற்றது",
+      meaning: "Sold 2 packets of milk"
+    },
+    {
+      action: "சரக்கு வரவு (Restock)",
+      icon: "📥",
+      phrase: "பால் 10 பாக்கெட் வந்தது",
+      meaning: "Received 10 packets of milk"
+    },
+    {
+      action: "கடன் எழுது (Credit)",
+      icon: "📒",
+      phrase: "ரமேஷ்க்கு 200 ரூபாய் கடன் எழுது",
+      meaning: "Record ₹200 credit for Ramesh"
+    },
+    {
+      action: "இருப்பு சரிபார் (Stock Check)",
+      icon: "🥛",
+      phrase: "பால் எவ்வளவு கையிருப்பு உள்ளது?",
+      meaning: "Check milk stock remaining"
+    }
+  ]
+};
+
+function renderSampleCommandsGuide() {
+  const selectEl = document.getElementById("voiceLangSelect");
+  const lang = selectEl ? selectEl.value : "en-IN";
+  const listEl = document.getElementById("sampleGuideList");
+  if (!listEl) return;
+
+  const commands = SAMPLE_COMMANDS_DATA[lang] || SAMPLE_COMMANDS_DATA["en-IN"];
+  listEl.innerHTML = commands.map(cmd => {
+    return `
+      <div class="sample-guide-item clickable" onclick="runTestChip('${escapeHtml(cmd.phrase)}', '${lang}')" title="Tap to execute this command">
+        <div class="sample-guide-item-main">
+          <div class="sample-guide-badge">
+            <span>${cmd.icon}</span>
+            <span>${escapeHtml(cmd.action)}</span>
+          </div>
+          <div class="sample-guide-phrase">“${escapeHtml(cmd.phrase)}”</div>
+          <div class="sample-guide-meaning">${escapeHtml(cmd.meaning)}</div>
+        </div>
+        <div class="sample-guide-run-pill">
+          <span>Tap to Run</span> <span>▶</span>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+let isSampleGuideOpen = true;
+function toggleSampleGuide() {
+  isSampleGuideOpen = !isSampleGuideOpen;
+  const body = document.getElementById("sampleGuideBody");
+  const btn = document.getElementById("sampleGuideToggleBtn");
+  if (body) {
+    body.classList.toggle("hidden", !isSampleGuideOpen);
+  }
+  if (btn) {
+    btn.textContent = isSampleGuideOpen ? "Hide Guide ▴" : "Show Guide ▾";
+  }
 }
 
 // ─── PROCESS VOICE / TEXT UTTERANCE (ZERO CHAT BUBBLES, IN-PLACE RECEIPT) ───

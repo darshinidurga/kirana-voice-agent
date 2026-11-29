@@ -293,9 +293,10 @@ class LocalMultilingualParser:
 
         # 4. Check for Customer Balance (Khata / Udhaar Check)
         if any(w in text_lower for w in [
-            "balance", "khata", "udhaar kitna", "eshtu baaki", "evvalavu meedhi",
-            "how much balance", "eshtu kodbeku", "kitna baaki", "ಬಾಕಿ ಎಷ್ಟು",
-            "ಖಾತೆ", "उधार कितना है", "खाता चेक", "பாக்கி எவ்வளவு"
+            "balance", "khata", "udhaar kitna", "kitna udhaar", "kitna baaki", "eshtu baaki", "evvalavu meedhi",
+            "how much balance", "eshtu kodbeku", "ಬಾಕಿ ಎಷ್ಟು", "ಬಾಕಿ",
+            "ಖಾತೆ", "उधार कितना है", "कितना उधार बाकी है", "कितना उधार", "उधार बाकी", "खाता चेक", "हिसाब",
+            "பாக்கி எவ்வளவு", "கடன் பாக்கி", "கடன் எவ்வளவு"
         ]) and not any(w in text_lower for w in ["diya", "likho", "bari", "eludhu", "jama", "paid", "banthu"]):
             customer = match_customer(text_clean)
             if not customer:

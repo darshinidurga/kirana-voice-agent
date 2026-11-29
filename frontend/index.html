@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=5" />
+  <link rel="stylesheet" href="/static/styles.css?v=6" />
 </head>
 <body>
 <div class="app-wrapper">
@@ -144,22 +144,21 @@
         </div>
       </div>
 
-      <!-- 4 Compact 1-Click Test Chips -->
-      <div class="compact-chips-bar">
-        <div class="chips-title">⚡ 1-Click Test Commands:</div>
-        <div class="chips-row">
-          <button class="test-chip" onclick="runTestChip('Sold 2 packets of milk and 1 kg sugar', 'en-IN')">
-            🛒 2 milk & 1kg sugar
+      <!-- ═══ COLLAPSIBLE "HOW TO SPEAK — SAMPLE COMMANDS" GUIDE CARD ═══ -->
+      <div class="sample-guide-card" id="sampleGuideCard">
+        <div class="sample-guide-header" onclick="toggleSampleGuide()">
+          <div class="sample-guide-title">
+            <span>💡</span>
+            <span>What You Can Say (Tap to Run or Speak Aloud)</span>
+          </div>
+          <button class="sample-guide-toggle-btn" id="sampleGuideToggleBtn" type="button">
+            Hide Guide ▴
           </button>
-          <button class="test-chip" onclick="runTestChip('ಹಾಲು ಎಷ್ಟು ಉಳಿದಿದೆ?', 'kn-IN')">
-            🥛 ಹಾಲು ಎಷ್ಟು ಉಳಿದಿದೆ?
-          </button>
-          <button class="test-chip" onclick="runTestChip('Ramesh ko 200 rupaye ka udhaar likho', 'hi-IN')">
-            📒 Ramesh ₹200 udhaar
-          </button>
-          <button class="test-chip" onclick="runTestChip('Ravi bought milk', 'en-IN')">
-            ❓ Ravi bought milk (Clarify)
-          </button>
+        </div>
+        <div class="sample-guide-body" id="sampleGuideBody">
+          <div class="sample-guide-list" id="sampleGuideList">
+            <!-- Dynamically populated by renderSampleCommandsGuide() based on selected language -->
+          </div>
         </div>
       </div>
 
@@ -297,6 +296,6 @@
   </div>
 </div>
 
-<script src="/static/app.js?v=5"></script>
+<script src="/static/app.js?v=6"></script>
 </body>
 </html>
