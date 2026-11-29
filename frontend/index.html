@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=6" />
+  <link rel="stylesheet" href="/static/styles.css?v=7" />
 </head>
 <body>
 <div class="app-wrapper">
@@ -26,9 +26,9 @@
       </div>
 
       <div style="display:flex;gap:6px;align-items:center;">
-        <span class="control-pill" style="cursor:default;" id="engineBadgePill">
-          ⚡ Zero-Key Engine
-        </span>
+        <button class="control-pill" id="themeToggleBtn" onclick="toggleTheme()" title="Switch Cyber Aurora / Creative Prism Theme">
+          ✨ <span id="themeToggleLabel">Cyber</span>
+        </button>
         <button class="control-pill" onclick="resetDemo()" title="Restore Clean Seed Data">
           ↺ Reset
         </button>
@@ -296,6 +296,6 @@
   </div>
 </div>
 
-<script src="/static/app.js?v=6"></script>
+<script src="/static/app.js?v=7"></script>
 </body>
 </html>

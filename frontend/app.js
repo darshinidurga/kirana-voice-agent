@@ -27,9 +27,29 @@ let cachedCustomers = [];
 let latestHeardText = "";
 let speechSilenceTimer = null;
 let lastReceiptData = null;
+let currentTheme = localStorage.getItem("kirana_theme") || "cyber";
+
+function applyTheme(theme) {
+  currentTheme = theme;
+  localStorage.setItem("kirana_theme", theme);
+  const root = document.documentElement;
+  const label = document.getElementById("themeToggleLabel");
+  if (theme === "light") {
+    root.setAttribute("data-theme", "light");
+    if (label) label.textContent = "Prism";
+  } else {
+    root.removeAttribute("data-theme");
+    if (label) label.textContent = "Cyber";
+  }
+}
+
+function toggleTheme() {
+  applyTheme(currentTheme === "cyber" ? "light" : "cyber");
+}
 
 // ─── INITIALIZATION ──────────────────────────────────────────────────────────
 document.addEventListener("DOMContentLoaded", async () => {
+  applyTheme(currentTheme);
   initWebSpeech();
   renderSampleCommandsGuide();
   await loadShopSettings();
