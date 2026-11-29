@@ -614,6 +614,46 @@ body {
   color: #B42318;
 }
 
+.receipt-listen-btn {
+  background: #FFFFFF;
+  border: 1px solid rgba(59, 91, 253, 0.2);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.2s ease;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.receipt-listen-btn:hover {
+  background: var(--primary-light);
+  border-color: #C7D7FE;
+}
+
+.receipt-speaking-pill {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--primary);
+  background: var(--primary-light);
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  animation: pulseSpeaking 1s infinite alternate;
+}
+
+@keyframes pulseSpeaking {
+  0% { opacity: 0.6; }
+  100% { opacity: 1.0; }
+}
+
 .receipt-primary-text {
   font-size: 14px;
   font-weight: 700;

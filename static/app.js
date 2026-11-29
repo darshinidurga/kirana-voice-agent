@@ -24,6 +24,9 @@ let sessionSeconds = 0;
 // Cached data
 let cachedInventory = [];
 let cachedCustomers = [];
+let latestHeardText = "";
+let speechSilenceTimer = null;
+let lastReceiptData = null;
 
 // ─── INITIALIZATION ──────────────────────────────────────────────────────────
 document.addEventListener("DOMContentLoaded", async () => {
@@ -269,6 +272,14 @@ function initWebSpeech() {
   speechRecognition.interimResults = true;
   speechRecognition.maxAlternatives = 1;
 
+  speechRecognition.onstart = () => {
+    updateHearingBox("", "Listening... Speak now");
+  };
+
+  speechRecognition.onspeechstart = () => {
+    updateHearingBox("", "Hearing sound...");
+  };
+
   speechRecognition.onresult = (event) => {
     let interim = "";
     let finalChunk = "";
@@ -282,13 +293,35 @@ function initWebSpeech() {
       }
     }
 
+    const currentSpoken = (finalChunk + " " + interim).trim();
+    if (currentSpoken) {
+      latestHeardText = currentSpoken;
+    }
+
     updateHearingBox(finalChunk.trim(), interim.trim());
 
+    // If browser gave a finalized chunk, execute immediately
     if (finalChunk.trim()) {
       const clean = finalChunk.trim();
       if (!isNoiseFragment(clean)) {
+        if (speechSilenceTimer) clearTimeout(speechSilenceTimer);
+        latestHeardText = "";
         processUtterance(clean);
+        return;
       }
+    }
+
+    // Auto-submit after 1.3 seconds of silence when the user finishes speaking
+    if (interim.trim() && !isNoiseFragment(interim.trim())) {
+      if (speechSilenceTimer) clearTimeout(speechSilenceTimer);
+      speechSilenceTimer = setTimeout(() => {
+        if (latestHeardText && !isNoiseFragment(latestHeardText)) {
+          const toSend = latestHeardText;
+          latestHeardText = "";
+          updateHearingBox(toSend, "Processing...");
+          processUtterance(toSend);
+        }
+      }, 1300);
     }
   };
 
@@ -355,6 +388,7 @@ function startListening() {
     initWebSpeech();
   }
   isSessionActive = true;
+  latestHeardText = "";
   const lang = document.getElementById("voiceLangSelect").value;
   if (speechRecognition) {
     speechRecognition.lang = lang;
@@ -371,16 +405,27 @@ function startListening() {
   startTimer();
   updateMicUI(true);
   document.getElementById("liveHearingCard").classList.remove("hidden");
+  updateHearingBox("", "Listening... Speak now");
 }
 
 function stopListening() {
+  if (speechSilenceTimer) clearTimeout(speechSilenceTimer);
   isSessionActive = false;
   if (speechRecognition) {
     try { speechRecognition.stop(); } catch (e) { }
   }
   stopTimer();
   updateMicUI(false);
-  document.getElementById("liveHearingCard").classList.add("hidden");
+
+  // If the user spoke and clicked Stop, process whatever was heard right away!
+  if (latestHeardText && !isNoiseFragment(latestHeardText)) {
+    const toSend = latestHeardText;
+    latestHeardText = "";
+    updateHearingBox(toSend, "Processing...");
+    processUtterance(toSend);
+  } else {
+    document.getElementById("liveHearingCard").classList.add("hidden");
+  }
 }
 
 function updateMicUI(active) {
@@ -491,7 +536,7 @@ async function processUtterance(text) {
     pendingContext = data.requires_clarification ? data.pending_context : null;
 
     renderVoiceReceipt(data);
-    speakTTS(data.response_text, lang);
+    speakTTS(data.response_text, lang, data.response_subtitle);
     await refreshAllData();
   } catch (e) {
     console.error("Voice process error", e);
@@ -595,6 +640,7 @@ function renderVoiceReceipt(data) {
 
   const primaryText = data.response_text || "Action completed successfully.";
   const subtitleText = data.response_subtitle || "";
+  lastReceiptData = { ...data, lang: data.preferred_lang || document.getElementById("voiceLangSelect").value };
 
   container.innerHTML = `
     <div class="receipt-card receipt-confirmed" id="activeReceiptCard">
@@ -603,11 +649,16 @@ function renderVoiceReceipt(data) {
           <span class="receipt-status-title">✓ Recorded & Updated</span>
           <span class="receipt-saved-badge">⚡ 40s saved</span>
         </div>
-        ${canUndo ? `
-          <button class="receipt-undo-btn" onclick="undoTransaction(${txId})" title="Revert this voice action in 1 tap">
-            ↶ Undo
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button class="receipt-listen-btn" onclick="replayReceiptAudio()" title="Replay spoken audio aloud">
+            🔊 Listen
           </button>
-        ` : ""}
+          ${canUndo ? `
+            <button class="receipt-undo-btn" onclick="undoTransaction(${txId})" title="Revert this voice action in 1 tap">
+              ↶ Undo
+            </button>
+          ` : ""}
+        </div>
       </div>
       <div class="receipt-primary-text">${escapeHtml(primaryText)}</div>
       ${subtitleText ? `<div class="receipt-subtitle-text">${escapeHtml(subtitleText)}</div>` : ""}
@@ -738,34 +789,73 @@ function quickKhataAction(custName) {
 }
 
 // ─── SPOKEN TTS READ-BACK (EXPLICIT INDIAN DIALECT / ACCENT MATCHING) ───
-function speakTTS(text, lang) {
-  if (!("speechSynthesis" in window) || !text) return;
-  window.speechSynthesis.cancel();
+function speakTTS(text, lang, subtitleText) {
+  if (!("speechSynthesis" in window)) {
+    console.warn("speechSynthesis not supported in this browser");
+    return;
+  }
+
+  try {
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.resume();
+  } catch (e) {}
+
+  if (!text) return;
 
   isSpeakingTTS = true;
   if (isSessionActive && speechRecognition) {
     try { speechRecognition.stop(); } catch (e) { }
   }
 
-  const utter = new SpeechSynthesisUtterance(text);
   const targetLang = lang || document.getElementById("voiceLangSelect").value || "en-IN";
-  utter.lang = targetLang;
-
-  // Match native voices explicitly for kn, hi, ta, en-IN
   const voices = window.speechSynthesis.getVoices() || [];
   const langPrefix = targetLang.split("-")[0].toLowerCase();
-  const matchedVoice = voices.find(v => v.lang.toLowerCase() === targetLang.toLowerCase()) ||
-                       voices.find(v => v.lang.toLowerCase().startsWith(langPrefix)) ||
-                       voices.find(v => v.lang.toLowerCase().includes("in"));
+
+  // Match native voices explicitly for kn, hi, ta, en-IN
+  let matchedVoice = voices.find(v => v.lang.toLowerCase() === targetLang.toLowerCase()) ||
+                     voices.find(v => v.lang.toLowerCase().startsWith(langPrefix));
+
+  let textToSpeak = text;
+  let voiceLang = targetLang;
+
+  // If target language is kn (Kannada) or ta (Tamil), but Windows has no Kannada/Tamil voice installed:
+  // Speak the English subtitle so the user actually hears the confirmation spoken aloud!
+  if (!matchedVoice && (langPrefix === "kn" || langPrefix === "ta")) {
+    textToSpeak = subtitleText || text;
+    voiceLang = "en-IN";
+    matchedVoice = voices.find(v => v.lang.toLowerCase() === "en-in") ||
+                   voices.find(v => v.lang.toLowerCase().startsWith("en")) ||
+                   voices[0];
+  } else if (!matchedVoice) {
+    matchedVoice = voices.find(v => v.lang.toLowerCase().includes("in")) ||
+                   voices.find(v => v.lang.toLowerCase().startsWith("en")) ||
+                   voices[0];
+  }
+
+  const utter = new SpeechSynthesisUtterance(textToSpeak);
+  utter.lang = voiceLang;
   if (matchedVoice) {
     utter.voice = matchedVoice;
   }
 
-  utter.rate = 0.95;
+  utter.rate = 1.0;
   utter.pitch = 1.0;
 
-  utter.onend = () => {
+  // Visual indicator: show speaking pill on the active receipt card
+  const activeReceipt = document.getElementById("activeReceiptCard");
+  let speakingTag = null;
+  if (activeReceipt) {
+    speakingTag = document.createElement("div");
+    speakingTag.className = "receipt-speaking-pill";
+    speakingTag.innerHTML = `🔊 Assistant speaking aloud...`;
+    activeReceipt.appendChild(speakingTag);
+  }
+
+  const cleanupSpeaking = () => {
     isSpeakingTTS = false;
+    if (speakingTag && speakingTag.parentNode) {
+      speakingTag.parentNode.removeChild(speakingTag);
+    }
     if (isSessionActive && speechRecognition) {
       setTimeout(() => {
         if (isSessionActive && !isSpeakingTTS) {
@@ -777,10 +867,25 @@ function speakTTS(text, lang) {
       }, 350);
     }
   };
-  utter.onerror = () => {
-    isSpeakingTTS = false;
+
+  utter.onend = cleanupSpeaking;
+  utter.onerror = (e) => {
+    console.warn("TTS error:", e);
+    cleanupSpeaking();
   };
-  window.speechSynthesis.speak(utter);
+
+  try {
+    window.speechSynthesis.speak(utter);
+  } catch (e) {
+    console.warn("speechSynthesis.speak error:", e);
+    cleanupSpeaking();
+  }
+}
+
+function replayReceiptAudio() {
+  if (lastReceiptData) {
+    speakTTS(lastReceiptData.response_text, lastReceiptData.lang || document.getElementById("voiceLangSelect").value, lastReceiptData.response_subtitle);
+  }
 }
 
 // ─── INVENTORY & CSV PREVIEW ───
