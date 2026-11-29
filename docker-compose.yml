@@ -1,0 +1,21 @@
+version: '3.8'
+
+services:
+  kiranavoice:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: kiranavoice-app
+    ports:
+      - "8000:8000"
+    environment:
+      - KIRANA_DATA_DIR=/data
+      # Optional: set GEMINI_API_KEY if desired; the app boots with ZERO keys by default!
+      # - GEMINI_API_KEY=your_key_here
+    volumes:
+      - kirana_data:/data
+    restart: unless-stopped
+
+volumes:
+  kirana_data:
+    name: kiranavoice_db_data

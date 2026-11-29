@@ -1,0 +1,141 @@
+/* KiranaVoice Modern High-Contrast Theme */
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Sans+Kannada:wght@400;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans+Tamil:wght@400;600;700&display=swap');
+
+:root {
+  --bg-main: #0B1120;
+  --bg-card: #131E36;
+  --bg-card-hover: #1E2B4D;
+  --border-card: #22325A;
+  --text-main: #F8FAFC;
+  --text-muted: #94A3B8;
+  --primary-amber: #F59E0B;
+  --primary-orange: #EA580C;
+  --accent-emerald: #10B981;
+  --accent-rose: #EF4444;
+  --accent-sky: #0EA5E9;
+  --accent-indigo: #6366F1;
+}
+
+body {
+  font-family: 'Plus Jakarta Sans', 'Noto Sans Kannada', 'Noto Sans Devanagari', 'Noto Sans Tamil', sans-serif;
+  background-color: var(--bg-main);
+  color: var(--text-main);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0B1120;
+}
+::-webkit-scrollbar-thumb {
+  background: #2A3B65;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3B528D;
+}
+
+/* Shop floor glow and high contrast utility classes */
+.glass-panel {
+  background: rgba(19, 30, 54, 0.85);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-card);
+}
+
+.glow-amber {
+  box-shadow: 0 0 25px -5px rgba(245, 158, 11, 0.35);
+}
+
+.glow-emerald {
+  box-shadow: 0 0 25px -5px rgba(16, 185, 129, 0.35);
+}
+
+.glow-rose {
+  box-shadow: 0 0 25px -5px rgba(239, 68, 68, 0.35);
+}
+
+/* Voice Mic Wave Animation */
+.mic-wave-pulse {
+  position: relative;
+}
+.mic-wave-pulse::before, .mic-wave-pulse::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  background: rgba(245, 158, 11, 0.4);
+  z-index: -1;
+}
+.mic-wave-pulse.is-listening::before {
+  animation: pulse-ring 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+.mic-wave-pulse.is-listening::after {
+  animation: pulse-ring 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) 0.5s infinite;
+}
+
+@keyframes pulse-ring {
+  0% {
+    transform: translate(-50%, -50%) scale(0.9);
+    opacity: 0.8;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.2);
+    opacity: 0;
+  }
+}
+
+/* Audio wave bars */
+.wave-bar {
+  display: inline-block;
+  width: 4px;
+  height: 16px;
+  margin: 0 2px;
+  background-color: var(--primary-amber);
+  border-radius: 2px;
+  animation: wave 1.2s ease-in-out infinite alternate;
+}
+.wave-bar:nth-child(2) { animation-delay: 0.2s; height: 26px; }
+.wave-bar:nth-child(3) { animation-delay: 0.4s; height: 36px; }
+.wave-bar:nth-child(4) { animation-delay: 0.6s; height: 22px; }
+.wave-bar:nth-child(5) { animation-delay: 0.8s; height: 30px; }
+
+@keyframes wave {
+  0% { transform: scaleY(0.3); }
+  100% { transform: scaleY(1); }
+}
+
+/* Badge styles */
+.badge-critical {
+  background: rgba(239, 68, 68, 0.2);
+  color: #F87171;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+}
+.badge-important {
+  background: rgba(245, 158, 11, 0.2);
+  color: #FBBF24;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+}
+.badge-info {
+  background: rgba(14, 165, 233, 0.2);
+  color: #38BDF8;
+  border: 1px solid rgba(14, 165, 233, 0.4);
+}
+.badge-success {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34D399;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+/* High Contrast Touch Target */
+.touch-target {
+  min-height: 48px;
+  min-width: 48px;
+}
