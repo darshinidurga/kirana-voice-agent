@@ -309,6 +309,7 @@ function initWebSpeech() {
   };
 
   speechRecognition.onerror = (event) => {
+    console.warn("Speech recognition error:", event.error);
     if (["no-speech", "audio-capture", "network"].includes(event.error)) {
       if (isSessionActive && !isSpeakingTTS) {
         setTimeout(() => {
@@ -317,6 +318,10 @@ function initWebSpeech() {
           }
         }, 350);
       }
+    } else if (event.error === "not-allowed") {
+      isSessionActive = false;
+      updateMicUI(false);
+      alert("Microphone permission was not allowed. Please allow microphone access in your browser address bar, or use the 1-click test chips / text box below!");
     } else {
       isSessionActive = false;
       updateMicUI(false);
@@ -341,16 +346,28 @@ function toggleContinuousListening() {
 }
 
 function startListening() {
-  if (!speechRecognition) {
-    alert("Speech recognition is not supported in this browser. Please use the test chips or text box!");
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    alert("Speech recognition is not supported in this browser. Please use Google Chrome or Microsoft Edge, or use the 1-click test chips / text input below!");
     return;
+  }
+  if (!speechRecognition) {
+    initWebSpeech();
   }
   isSessionActive = true;
   const lang = document.getElementById("voiceLangSelect").value;
-  speechRecognition.lang = lang;
+  if (speechRecognition) {
+    speechRecognition.lang = lang;
+  }
   document.getElementById("liveLangLabel").textContent = lang;
 
-  try { speechRecognition.start(); } catch (e) { }
+  try {
+    speechRecognition.start();
+  } catch (e) {
+    console.warn("speechRecognition.start retry:", e);
+    initWebSpeech();
+    try { speechRecognition.start(); } catch (err) {}
+  }
   startTimer();
   updateMicUI(true);
   document.getElementById("liveHearingCard").classList.remove("hidden");
@@ -520,10 +537,10 @@ function renderVoiceReceipt(data) {
       <div class="receipt-breakdown">
         ${itemsSold.map(i => {
           const cleanName = i.product.split("(")[0].trim();
-          const leftNote = (i.stock_after !== null && i.stock_after !== undefined) ? ` (${i.stock_after:g} left)` : "";
+          const leftNote = (i.stock_after !== null && i.stock_after !== undefined) ? ` (${i.stock_after} left)` : "";
           return `
             <div class="receipt-breakdown-row">
-              <span><strong>${escapeHtml(cleanName)}</strong>: -${i.qty:g} ${i.unit}${leftNote}</span>
+              <span><strong>${escapeHtml(cleanName)}</strong>: -${i.qty} ${i.unit}${leftNote}</span>
               <strong>₹${Math.round(i.subtotal)}</strong>
             </div>
           `;
@@ -541,7 +558,7 @@ function renderVoiceReceipt(data) {
           const cleanName = i.product.split("(")[0].trim();
           return `
             <div class="receipt-breakdown-row">
-              <span><strong>${escapeHtml(cleanName)}</strong>: +${i.qty:g} ${i.unit} (${i.stock_after:g} now in stock)</span>
+              <span><strong>${escapeHtml(cleanName)}</strong>: +${i.qty} ${i.unit} (${i.stock_after} now in stock)</span>
               <strong>Restocked</strong>
             </div>
           `;
