@@ -572,27 +572,70 @@ def process_voice_query(req: VoiceQueryRequest):
 
     try:
         if intent == "record_sale":
-            prod_name = entities.get("product")
-            qty = float(entities.get("quantity") or 1.0)
-            unit = entities.get("unit") or "pcs"
-            amount = entities.get("amount")
+            items_to_process = entities.get("items") or []
+            if not items_to_process:
+                items_to_process = [{
+                    "product": entities.get("product"),
+                    "quantity": float(entities.get("quantity") or 1.0),
+                    "unit": entities.get("unit") or "pcs"
+                }]
 
-            inv_item = None
-            if prod_name:
-                c.execute("SELECT * FROM inventory WHERE LOWER(name) LIKE ? OR LOWER(local_name) LIKE ? LIMIT 1",
-                          (f"%{prod_name.lower()}%", f"%{prod_name.lower()}%"))
-                inv_item = c.fetchone()
+            stated_amount = entities.get("amount")
+            items_sold_detail = []
+            computed_total = 0.0
+            total_est_profit = 0.0
+            details_parts = []
 
-            if inv_item:
-                unit_price = inv_item["selling_price"]
-                total_sale_amt = amount or (unit_price * qty)
-                new_qty = max(0.0, inv_item["quantity"] - qty)
-                c.execute("UPDATE inventory SET quantity=? WHERE id=?", (new_qty, inv_item["id"]))
-                details = f"Sold {qty} {inv_item['unit']} of {inv_item['name']} (₹{total_sale_amt})"
-                extra_data["remaining_stock"] = new_qty
-            else:
-                total_sale_amt = amount or 50.0
-                details = f"Sold {qty} {unit} of {prod_name or 'General Item'} for ₹{total_sale_amt}"
+            for item_data in items_to_process:
+                prod_name = item_data.get("product")
+                qty = float(item_data.get("quantity") or 1.0)
+                unit = item_data.get("unit") or "pcs"
+
+                inv_item = None
+                if prod_name:
+                    c.execute("SELECT * FROM inventory WHERE LOWER(name) LIKE ? OR LOWER(local_name) LIKE ? LIMIT 1",
+                              (f"%{prod_name.lower()}%", f"%{prod_name.lower()}%"))
+                    inv_item = c.fetchone()
+
+                if inv_item:
+                    stock_before = float(inv_item["quantity"])
+                    new_qty = max(0.0, stock_before - qty)
+                    unit_price = float(inv_item["selling_price"])
+                    cost_price = float(inv_item["cost_price"] or 0.0)
+                    subtotal = unit_price * qty if len(items_to_process) > 1 or not stated_amount else float(stated_amount)
+                    if cost_price > 0:
+                        total_est_profit += (unit_price - cost_price) * qty
+                    else:
+                        total_est_profit += subtotal * 0.145
+
+                    c.execute("UPDATE inventory SET quantity=? WHERE id=?", (new_qty, inv_item["id"]))
+                    items_sold_detail.append({
+                        "product": inv_item["name"],
+                        "qty": qty,
+                        "unit": inv_item["unit"],
+                        "unit_price": unit_price,
+                        "subtotal": round(subtotal, 2),
+                        "stock_before": stock_before,
+                        "stock_after": new_qty
+                    })
+                    computed_total += subtotal
+                    details_parts.append(f"{qty:g} {inv_item['unit']} {inv_item['name']}")
+                else:
+                    subtotal = float(stated_amount) if (stated_amount and len(items_to_process) == 1) else 50.0
+                    items_sold_detail.append({
+                        "product": prod_name or "General Item",
+                        "qty": qty,
+                        "unit": unit,
+                        "unit_price": subtotal / qty if qty else subtotal,
+                        "subtotal": round(subtotal, 2),
+                        "stock_before": None,
+                        "stock_after": None
+                    })
+                    computed_total += subtotal
+                    details_parts.append(f"{qty:g} {unit} {prod_name or 'General Item'}")
+
+            total_sale_amt = float(stated_amount) if stated_amount else computed_total
+            details = f"Sold {', '.join(details_parts)} (₹{total_sale_amt:.0f})"
 
             c.execute("""
                 INSERT INTO transactions (type, amount, details, customer_id, timestamp, role, status)
@@ -600,7 +643,17 @@ def process_voice_query(req: VoiceQueryRequest):
             """, ("sale", total_sale_amt, details, None, now_str, role, "completed"))
 
             log_audit(role, "RECORD_SALE", "TRANSACTION", str(c.lastrowid), details, conn=conn)
-            response_text = f"Logged sale of ₹{total_sale_amt:.0f} for {qty} {prod_name or 'item'}."
+
+            if len(items_sold_detail) == 1 and items_sold_detail[0]["stock_after"] is not None:
+                extra_data["remaining_stock"] = items_sold_detail[0]["stock_after"]
+            extra_data["items_sold"] = items_sold_detail
+            extra_data["total_amount"] = round(total_sale_amt, 2)
+            extra_data["estimated_profit"] = round(total_est_profit, 2)
+            extra_data["time_saved_seconds"] = 40
+
+            spoken_parts = [f"{i['qty']:g} {i['unit']} of {i['product'].split('(')[0].strip()}" for i in items_sold_detail]
+            joined = " and ".join(spoken_parts) if len(spoken_parts) == 2 else (", ".join(spoken_parts[:-1]) + " and " + spoken_parts[-1]) if len(spoken_parts) > 2 else spoken_parts[0]
+            response_text = f"Recorded! {joined} sold for ₹{total_sale_amt:.0f}. Stock updated."
 
         elif intent == "record_credit":
             customer_name = entities.get("customer")
@@ -759,9 +812,10 @@ def process_voice_query(req: VoiceQueryRequest):
         "confidence": confidence,
         "requires_clarification": False,
         "clarification_question": None,
+        "pending_context": None,
         "response_text": response_text,
         "action_executed": action_executed,
-        "data": extra_data
+        "extra_data": extra_data
     }
 
 # ==========================================

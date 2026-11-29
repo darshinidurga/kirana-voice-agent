@@ -14,6 +14,9 @@ def run_tests():
     print("RUNNING KIRANAVOICE AUTOMATED VERIFICATION SUITE")
     print("=" * 60)
 
+    # Always reset to clean state before running
+    client.post("/api/demo/reset")
+
     # 1. UI Root Endpoint
     res = client.get("/")
     assert res.status_code == 200, f"Root endpoint failed: {res.status_code}"
@@ -104,7 +107,10 @@ def run_tests():
     print(f" [PASS] Multi-turn clarification resolved -> Action executed: {vdata2['action_executed']}")
 
     # 10. Role Guardrails (Staff Deletion Trapped into Approval Queue)
-    res_staff = client.delete("/api/inventory/1?role=staff")
+    # Get the first valid inventory ID dynamically (IDs may differ after reseeds)
+    inv_list = client.get("/api/inventory").json()
+    first_inv_id = inv_list[0]["id"] if inv_list else 1
+    res_staff = client.delete(f"/api/inventory/{first_inv_id}?role=staff")
     assert res_staff.status_code == 200
     assert res_staff.json().get("queued") is True
     print(" [PASS] Role Guardrail -> Staff item deletion successfully queued for Owner approval")

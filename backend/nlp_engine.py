@@ -177,6 +177,31 @@ def match_customer(text: str) -> Optional[str]:
             return candidate
     return None
 
+SALE_SEPARATORS = r'(?:\s+and\s+|\s+aur\s+|\s+mattu\s+|\s+agaligoo\s+|\s*,\s*|\s+evam\s+|\s+ಮತ್ತು\s+|\s+और\s+|\s+மற்றும்\s+)'
+
+def parse_multi_items_for_sale(text: str) -> List[Dict[str, Any]]:
+    """Parse multiple products and quantities from a single sale utterance."""
+    sale_verbs_pattern = r'\b(?:sold|becha|bika|maaratavaitu|vittom|sell|kodisidhe|vitradhu|kotte|marite|ಮಾರಿದೆ|ಮಾರಾಟ|बेचा|बिका|விற்றது|விற்பனை|bought|took|thagondu)\b'
+    text_stripped = re.sub(sale_verbs_pattern, ' ', text, flags=re.I)
+    text_stripped = re.sub(r'\d+\s*(?:rupaye?|rupees?|rupayi|₹|rs\.?)\s*(?:mein|me|ke|ka)?\s*$', '', text_stripped, flags=re.I)
+
+    segments = re.split(SALE_SEPARATORS, text_stripped, flags=re.I)
+    items = []
+    for segment in segments:
+        segment = segment.strip()
+        if not segment or len(segment) < 2:
+            continue
+        product = match_product(segment)
+        if not product:
+            continue
+        qty, unit = extract_quantity_and_unit(segment)
+        items.append({
+            "product": product,
+            "quantity": qty if qty is not None else 1.0,
+            "unit": unit or "pcs"
+        })
+    return items
+
 class LocalMultilingualParser:
     """Rich rule-based NLP parser for Kirana store voice actions."""
     
@@ -221,7 +246,7 @@ class LocalMultilingualParser:
         if any(w in text_lower for w in [
             "stock", "kitna hai", "eshtu ide", "evvalavu irukku", "how much stock",
             "bacha hai", "ulidide", "iruppu", "check stock", "ಸ್ಟಾಕ್ ಎಷ್ಟು", "ಎಷ್ಟು ಉಳಿದಿದೆ",
-            "कितना बचा है", "कितना स्टॉक", "எவ்வளவு இருப்பு"
+            "कितना बचा है", "कितना स्टॉक", "எவ்வளவு இருப்பு", "கையிருப்பு"
         ]) and not any(w in text_lower for w in ["becha", "sale", "sold", "maaratavaitu"]):
             matched_prod = match_product(text_clean)
             if not matched_prod:
@@ -403,6 +428,22 @@ class LocalMultilingualParser:
         customer = match_customer(text_clean)
 
         if is_sale_intent or product or amount:
+            multi_items = parse_multi_items_for_sale(text_clean)
+            if len(multi_items) >= 2:
+                return {
+                    "intent": "record_sale",
+                    "entities": {
+                        "items": multi_items,
+                        "amount": amount,
+                        "customer": customer,
+                        "is_multi_item": True
+                    },
+                    "confidence": 0.96,
+                    "requires_clarification": False,
+                    "clarification_question": None,
+                    "response_text": f"Logging multi-item sale ({len(multi_items)} items)."
+                }
+
             # Special check: e.g. "Ravi bought milk" -> customer Ravi, product milk, missing quantity!
             if product and not qty and not amount:
                 cust_prefix = f"for {customer} " if customer else ""

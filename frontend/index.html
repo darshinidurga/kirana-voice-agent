@@ -1,841 +1,313 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>KiranaVoice — AI Kirana Business Management Agent</title>
-  
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Lucide Icons -->
-  <script src="https://unpkg.com/lucide@latest"></script>
-  <!-- Custom Styles -->
-  <link rel="stylesheet" href="/static/styles.css">
-  
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          colors: {
-            brand: {
-              50: '#fffbeb',
-              100: '#fef3c7',
-              500: '#f59e0b',
-              600: '#d97706',
-              700: '#b45309',
-            },
-            shop: {
-              dark: '#0B1120',
-              card: '#131E36',
-              border: '#22325A',
-              accent: '#F59E0B'
-            }
-          }
-        }
-      }
-    }
-  </script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>KiranaVoice — AI Kirana Co-Pilot</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=2" />
 </head>
-<body class="bg-shop-dark text-slate-100 min-h-screen flex flex-col antialiased select-none md:select-auto">
+<body>
+<div class="app-bg">
+  <div class="app" id="kiranaApp">
 
-  <!-- TOP APP BAR -->
-  <header class="sticky top-0 z-40 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-4 py-3 shadow-lg">
-    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
-      
-      <!-- Brand & Store Details -->
-      <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-600 flex items-center justify-center shadow-lg shadow-amber-500/20 font-bold text-slate-950 text-xl tracking-wider">
-          KV
-        </div>
-        <div>
-          <div class="flex items-center gap-2">
-            <h1 class="font-bold text-lg text-white tracking-tight" id="headerShopName">Sri Lakshmi Venkateshwara Provisions</h1>
-            <span class="text-xs px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30 font-medium">KiranaVoice</span>
+    <!-- ═══ ROYAL BLUE HERO CARD (HOME) ═══ -->
+    <header class="hero-card" id="heroSection">
+      <div class="hero-top-row">
+        <div class="shop-brand">
+          <div class="shop-logo-badge">KV</div>
+          <div class="shop-title-wrap">
+            <div class="shop-name" id="headerShopName">Sri Lakshmi Venkateshwara Provisions</div>
+            <div class="shop-location" id="headerShopLocation">8th Cross, Malleshwaram, Bengaluru</div>
           </div>
-          <p class="text-xs text-slate-400 flex items-center gap-1">
-            <i data-lucide="map-pin" class="w-3 h-3 text-slate-500"></i>
-            <span id="headerShopLocation">Malleshwaram, Bengaluru</span>
-          </p>
         </div>
+        <button class="hero-icon-btn" onclick="openSettingsModal()" title="Shop Setup">⚙️</button>
       </div>
 
-      <!-- Controls: Zero-Key Engine Pill, Role Switcher, Online/Offline Simulator & Demo Reset -->
-      <div class="flex flex-wrap items-center gap-2">
-        <!-- Engine Status Pill -->
-        <div id="engineStatusPill" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs font-semibold text-emerald-400 shadow-sm">
-          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+      <!-- Status & Control Pills -->
+      <div class="status-strip">
+        <span class="pill-btn" id="engineStatusPill">
+          <span class="dot"></span>
           <span id="engineStatusText">Local Voice Engine (Zero-Key)</span>
-        </div>
-
-        <!-- Role Switcher -->
-        <div class="flex items-center bg-slate-800 p-0.5 rounded-lg border border-slate-700 text-xs">
-          <button id="roleOwnerBtn" onclick="setRole('owner')" class="px-2.5 py-1 rounded-md font-semibold transition-all bg-amber-500 text-slate-950 shadow-sm flex items-center gap-1">
-            <span>👑</span> Owner
-          </button>
-          <button id="roleStaffBtn" onclick="setRole('staff')" class="px-2.5 py-1 rounded-md font-semibold transition-all text-slate-400 hover:text-white flex items-center gap-1">
-            <span>👷</span> Staff
-          </button>
-        </div>
-
-        <!-- Online / Offline Simulator Toggle -->
-        <button id="onlineToggleBtn" onclick="toggleOnlineMode()" class="px-2.5 py-1 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-all bg-emerald-950/40 border-emerald-500/40 text-emerald-400">
-          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-          <span id="onlineToggleText">Online</span>
+        </span>
+        <button class="pill-btn" id="roleToggleBtn" onclick="toggleRole()">👤 Owner</button>
+        <button class="pill-btn" id="onlineToggleBtn" onclick="toggleOnline()">
+          <span class="dot"></span>
+          <span id="onlineStatusText">Online</span>
         </button>
-
-        <!-- Reset Demo Button -->
-        <button onclick="confirmResetDemo()" title="Restore Clean Demo Seed Data" class="px-2.5 py-1 rounded-lg bg-rose-950/50 hover:bg-rose-900 border border-rose-700/50 text-rose-300 text-xs font-medium flex items-center gap-1 transition-all">
-          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
-          <span>Reset Demo</span>
-        </button>
+        <button class="pill-btn reset-btn" onclick="resetDemo()">↺ Reset Demo</button>
       </div>
 
+      <!-- Today's Sales & Est Gross Profit -->
+      <div class="hero-metrics-card">
+        <div class="hero-metrics-grid">
+          <div>
+            <div class="hero-metric-label">Today's Sales</div>
+            <div class="hero-metric-value" id="heroTodaySales">₹0</div>
+          </div>
+          <div>
+            <div class="hero-metric-label">Est. Gross Profit</div>
+            <div class="hero-metric-value" id="heroEstProfit">₹0</div>
+          </div>
+        </div>
+        <div class="hero-profit-note" id="heroProfitNote">
+          Estimated (avg 14.5% markup where cost price recorded)
+        </div>
+      </div>
+
+      <!-- 4 Quick-Action Tiles -->
+      <div class="quick-actions-grid">
+        <button class="quick-tile" onclick="openVoiceOverlay(true)">
+          <span class="quick-tile-icon">🎙️</span>
+          <span>Voice Flow</span>
+        </button>
+        <button class="quick-tile" onclick="openAddItemModal()">
+          <span class="quick-tile-icon">📦</span>
+          <span>Add Stock</span>
+        </button>
+        <button class="quick-tile" onclick="showSection('khata')">
+          <span class="quick-tile-icon">📒</span>
+          <span>Khata</span>
+        </button>
+        <button class="quick-tile" onclick="showSection('stock')">
+          <span class="quick-tile-icon">📄</span>
+          <span>CSV Import</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ═══ SUBPAGE HEADER (NON-HOME SECTIONS) ═══ -->
+    <div class="subpage-header hidden" id="subpageHeader">
+      <h2 id="subpageTitle">Stock & Inventory</h2>
+      <div style="display:flex;gap:6px;">
+        <button class="pill-btn" id="subRoleBadge" onclick="toggleRole()">👤 Owner</button>
+        <button class="pill-btn" onclick="showSection('home')">← Home</button>
+      </div>
     </div>
-  </header>
 
-  <!-- OFFLINE MODE BANNER (When Simulator Active) -->
-  <div id="offlineBanner" class="hidden bg-orange-600 text-slate-950 px-4 py-2 text-xs font-bold flex items-center justify-between shadow-md">
-    <div class="flex items-center gap-2 mx-auto max-w-6xl w-full">
-      <i data-lucide="wifi-off" class="w-4 h-4"></i>
-      <span>OFFLINE SIMULATOR ACTIVE: Voice & shop actions will queue locally in browser with a 'Pending Sync' badge. Live UPI check is paused.</span>
-      <button onclick="toggleOnlineMode()" class="ml-auto underline font-extrabold hover:text-white">Reconnect & Sync</button>
+    <!-- ═══ HOME SECTION ═══ -->
+    <main id="homeSection" class="section">
+      <!-- Offline Pending Sync Banner -->
+      <div id="offlineSyncBanner" class="card hidden" style="background:#FFFAEB;border-color:#FEDF89;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div>
+            <div style="font-size:13px;font-weight:700;color:#B54708;">📶 Offline Mode — Pending Sync</div>
+            <div style="font-size:11px;color:#93370D;" id="offlineQueueCount">0 entries queued locally</div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="toggleOnline()">Go Online & Sync</button>
+        </div>
+      </div>
+
+      <!-- Mini KPI Strip -->
+      <div class="mini-kpi-row">
+        <div class="mini-kpi" onclick="showSection('stock')" style="cursor:pointer;">
+          <div class="mini-kpi-label">Low Stock</div>
+          <div class="mini-kpi-val" id="kpiLowStock" style="color:var(--danger);">0</div>
+        </div>
+        <div class="mini-kpi" onclick="showSection('khata')" style="cursor:pointer;">
+          <div class="mini-kpi-label">Overdue Udhaar</div>
+          <div class="mini-kpi-val" id="kpiOverdueCredit" style="color:var(--warning);">₹0</div>
+        </div>
+        <div class="mini-kpi" onclick="showSection('audit')" style="cursor:pointer;">
+          <div class="mini-kpi-label">Approvals</div>
+          <div class="mini-kpi-val" id="kpiPendingApprovals" style="color:var(--primary);">0</div>
+        </div>
+      </div>
+
+      <!-- Frequent Khata Customers Row -->
+      <div class="section-header-row">
+        <div class="section-title">Frequent Khata Customers</div>
+        <button class="section-link" onclick="showSection('khata')">View All →</button>
+      </div>
+      <div class="khata-avatars-row" id="frequentKhataRow"></div>
+
+      <!-- Smart Alerts (Collapsible) -->
+      <div class="card">
+        <div class="section-header-row" style="margin-bottom:6px;">
+          <div class="section-title">🔔 Smart Alerts <span class="badge badge-danger" id="alertsCountBadge">0</span></div>
+          <button class="section-link" onclick="toggleAlertsExpand()" id="alertsToggleBtn">Show</button>
+        </div>
+        <div id="smartAlertsList" class="hidden"></div>
+      </div>
+
+      <!-- Recent Transactions -->
+      <div class="card">
+        <div class="section-header-row">
+          <div class="section-title">Recent Ledger Activity</div>
+          <button class="section-link" onclick="showSection('audit')">Audit Log →</button>
+        </div>
+        <div id="recentTransactionsList"></div>
+      </div>
+    </main>
+
+    <!-- ═══ STOCK & CSV SECTION ═══ -->
+    <section id="stockSection" class="section hidden">
+      <!-- CSV Import Card -->
+      <div class="card">
+        <div class="section-header-row">
+          <div class="section-title">📄 AI-Assisted CSV Import</div>
+          <a href="/sample_inventory.csv" download class="section-link">Sample CSV</a>
+        </div>
+        <p style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;">
+          Auto-maps columns, flags missing cost prices/anomalies, and merges after Owner confirmation.
+        </p>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="file" id="csvFileInput" accept=".csv" class="input" style="padding:7px;" />
+          <button class="btn btn-primary btn-sm" onclick="previewCSV()">Preview</button>
+        </div>
+        <div id="csvPreviewContainer" class="hidden" style="margin-top:12px;"></div>
+      </div>
+
+      <!-- Inventory Search + Add -->
+      <div style="display:flex;gap:8px;margin-bottom:12px;">
+        <input type="text" id="inventorySearch" class="input" placeholder="Search stock (Milk, Atta, Dal...)" oninput="renderInventory()" />
+        <button class="btn btn-primary" onclick="openAddItemModal()">+ Add</button>
+      </div>
+      <div class="card" id="inventoryListCard"></div>
+    </section>
+
+    <!-- ═══ KHATA / CREDIT LEDGER SECTION ═══ -->
+    <section id="khataSection" class="section hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <div>
+          <div style="font-size:12px;color:var(--text-secondary);">Total Outstanding Udhaar</div>
+          <div style="font-size:22px;font-weight:800;color:var(--primary);" id="khataTotalBalance">₹0</div>
+        </div>
+        <button class="btn btn-primary" onclick="openAddCustomerModal()">+ New Customer</button>
+      </div>
+      <div id="customersListContainer"></div>
+    </section>
+
+    <!-- ═══ AUDIT & APPROVALS SECTION ═══ -->
+    <section id="auditSection" class="section hidden">
+      <div class="card">
+        <div class="section-header-row">
+          <div class="section-title">🛡️ Owner Approval Queue</div>
+          <span class="badge badge-warning" id="approvalQueueBadge">0 Pending</span>
+        </div>
+        <div id="approvalQueueList"></div>
+      </div>
+
+      <div class="card">
+        <div class="section-title" style="margin-bottom:10px;">📜 Immutable Activity & Audit Log</div>
+        <div id="auditLogList"></div>
+      </div>
+    </section>
+
+    <!-- ═══ VOICE CO-PILOT OVERLAY ═══ -->
+    <div class="voice-overlay" id="voiceOverlay">
+      <div class="voice-header">
+        <div class="voice-header-left">
+          <button class="hero-icon-btn" onclick="closeVoiceOverlay()">←</button>
+          <div>
+            <div style="font-size:15px;font-weight:800;">KiranaVoice Co-Pilot</div>
+            <div style="font-size:11px;opacity:0.85;" id="voiceEngineSubtext">Local Voice Engine (Zero-Key)</div>
+          </div>
+        </div>
+        <select id="voiceLanguageSelect" class="select" style="width:auto;padding:6px 10px;font-size:12px;border-radius:999px;">
+          <option value="kn-IN">ಕನ್ನಡ (kn-IN)</option>
+          <option value="hi-IN">हिन्दी (hi-IN)</option>
+          <option value="ta-IN">தமிழ் (ta-IN)</option>
+          <option value="en-IN" selected>English (en-IN)</option>
+        </select>
+      </div>
+
+      <div class="voice-body" id="voiceBodyScroll">
+        <!-- Mic Stage -->
+        <div class="mic-stage-card">
+          <button class="main-mic-btn" id="mainMicBtn" onclick="toggleListening()">🎙️</button>
+          <div class="mic-status-label" id="micStatusLabel">Tap to Start Continuous Listening</div>
+          <div class="mic-timer-row">
+            <div class="waveform" id="voiceWaveform">
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+            </div>
+            <span class="rec-timer hidden" id="recTimer">00:00</span>
+          </div>
+
+          <div style="display:flex;justify-content:center;gap:12px;margin-top:12px;flex-wrap:wrap;">
+            <label style="font-size:11px;font-weight:600;display:flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" id="handsFreeToggle" checked />
+              Hands-Free Auto-Resume
+            </label>
+            <button class="btn btn-danger btn-sm hidden" id="stopTtsBtn" onclick="stopTTS()">⏹ Stop Audio</button>
+          </div>
+        </div>
+
+        <!-- LIVE INTERIM TRANSCRIPT BOX -->
+        <div class="live-transcript-box hidden" id="liveTranscriptBox">
+          <div class="live-transcript-header">
+            <span>🔴 LIVE HEARING / RECORDING...</span>
+            <span id="liveLangTag">en-IN</span>
+          </div>
+          <div class="final-transcript" id="finalTranscriptText"></div>
+          <div class="interim-transcript" id="interimTranscriptText">Speak naturally...</div>
+        </div>
+
+        <!-- 1-Click Multilingual Sample Chips -->
+        <div class="card" style="padding:12px;">
+          <div style="font-size:11px;font-weight:700;color:var(--text-secondary);">⚡ 1-CLICK MULTILINGUAL SAMPLES</div>
+          <div class="chips-scroll">
+            <button class="sample-chip" onclick="sendSampleChip('Sold 2 packets of milk and 1 kg sugar', 'en-IN')">🛒 2 milk & 1kg sugar</button>
+            <button class="sample-chip" onclick="sendSampleChip('5 packet maggi becha 70 rupaye mein', 'hi-IN')">🇮🇳 5 maggi becha ₹70</button>
+            <button class="sample-chip" onclick="sendSampleChip('ಹಾಲು ಎಷ್ಟು ಉಳಿದಿದೆ?', 'kn-IN')">ಕನ್ನಡ ಹಾಲು stock?</button>
+            <button class="sample-chip" onclick="sendSampleChip('Suresh ge 300 rupayi udhar bari', 'kn-IN')">📒 Suresh ₹300 udhar</button>
+            <button class="sample-chip" onclick="sendSampleChip('Ramesh ko 200 rupaye ka udhaar likho', 'hi-IN')">🇮🇳 Ramesh ₹200 udhaar</button>
+            <button class="sample-chip" onclick="sendSampleChip('Aaj ka hisab batao', 'hi-IN')">📊 Aaj ka hisab</button>
+            <button class="sample-chip" onclick="sendSampleChip('ரமேஷ்க்கு 200 ரூபாய் கடன் எழுது', 'ta-IN')">தமிழ் ரமேஷ் கடன்</button>
+            <button class="sample-chip" onclick="sendSampleChip('பால் எவ்வளவு கையிருப்பு உள்ளது?', 'ta-IN')">தமிழ் பால் இருப்பு?</button>
+            <button class="sample-chip" onclick="sendSampleChip('What is today\'s summary?', 'en-IN')">📈 Today's summary</button>
+            <button class="sample-chip" onclick="sendSampleChip('Ravi bought milk', 'en-IN')">❓ Ambiguous (Clarify)</button>
+            <button class="sample-chip" onclick="sendSampleChip('दो पैकेट', 'hi-IN')">❓ दो पैकेट (Clarify)</button>
+          </div>
+        </div>
+
+        <!-- Conversation Feed -->
+        <div id="voiceFeedContainer"></div>
+      </div>
+
+      <!-- Text Fallback Input -->
+      <div class="voice-input-bar">
+        <input type="text" id="voiceTextInput" class="input" placeholder="Type command (e.g., Sold 2 packets milk and 1 kg sugar)" onkeydown="if(event.key==='Enter') sendTextVoice()" />
+        <button class="btn btn-primary" onclick="sendTextVoice()">Send</button>
+      </div>
     </div>
-  </div>
 
-  <!-- MAIN CONTAINER -->
-  <main class="max-w-6xl w-full mx-auto p-4 flex-1 flex flex-col gap-4">
-
-    <!-- NAVIGATION TABS -->
-    <nav class="flex border-b border-slate-800 space-x-2 overflow-x-auto pb-1 text-sm font-semibold">
-      <button onclick="switchTab('voice')" id="tabBtn-voice" class="nav-tab active-tab px-4 py-2.5 rounded-t-lg flex items-center gap-2 border-b-2 border-amber-500 text-amber-400 bg-slate-800/40 transition-all">
-        <i data-lucide="mic" class="w-4 h-4"></i>
-        <span>Voice Assistant</span>
+    <!-- ═══ BOTTOM NAVIGATION BAR WITH FLOATING MIC FAB ═══ -->
+    <nav class="bottom-nav">
+      <button class="nav-btn active" id="navHome" onclick="showSection('home')">
+        <span class="nav-icon">🏠</span>
+        <span>Home</span>
       </button>
-      <button onclick="switchTab('dashboard')" id="tabBtn-dashboard" class="nav-tab px-4 py-2.5 rounded-t-lg flex items-center gap-2 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-all">
-        <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
-        <span>Operations & Alerts</span>
+      <button class="nav-btn" id="navStock" onclick="showSection('stock')">
+        <span class="nav-icon">📦</span>
+        <span>Stock</span>
       </button>
-      <button onclick="switchTab('inventory')" id="tabBtn-inventory" class="nav-tab px-4 py-2.5 rounded-t-lg flex items-center gap-2 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-all">
-        <i data-lucide="package" class="w-4 h-4"></i>
-        <span>Inventory & CSV</span>
+      <div class="mic-fab-wrap">
+        <button class="mic-fab-btn" id="mainMicFab" onclick="openVoiceOverlay(true)" title="Voice Assistant">🎙️</button>
+      </div>
+      <button class="nav-btn" id="navKhata" onclick="showSection('khata')">
+        <span class="nav-icon">📒</span>
+        <span>Khata</span>
       </button>
-      <button onclick="switchTab('khata')" id="tabBtn-khata" class="nav-tab px-4 py-2.5 rounded-t-lg flex items-center gap-2 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-all">
-        <i data-lucide="book-open" class="w-4 h-4"></i>
-        <span>Khata (Udhaar)</span>
-      </button>
-      <button onclick="switchTab('approvals')" id="tabBtn-approvals" class="nav-tab px-4 py-2.5 rounded-t-lg flex items-center gap-2 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-all">
-        <i data-lucide="shield-check" class="w-4 h-4"></i>
-        <span>Approvals & Audit</span>
-        <span id="approvalBadgeCount" class="hidden px-1.5 py-0.2 text-[10px] rounded-full bg-rose-500 text-white font-bold">0</span>
-      </button>
-      <button onclick="switchTab('settings')" id="tabBtn-settings" class="nav-tab px-4 py-2.5 rounded-t-lg flex items-center gap-2 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-all">
-        <i data-lucide="settings" class="w-4 h-4"></i>
-        <span>Shop Setup</span>
+      <button class="nav-btn" id="navAudit" onclick="showSection('audit')">
+        <span class="nav-icon">🛡️</span>
+        <span>Audit</span>
       </button>
     </nav>
 
-    <!-- TAB 1: 🎙️ MULTILINGUAL VOICE ASSISTANT (STAR FEATURE) -->
-    <section id="tab-voice" class="tab-content flex-1 flex flex-col lg:flex-row gap-4">
-      
-      <!-- Left Column: Big Deliberate Mic & Controls -->
-      <div class="lg:w-5/12 flex flex-col gap-4">
-        
-        <!-- Voice Activation Card -->
-        <div class="glass-panel rounded-2xl p-6 flex flex-col items-center justify-center text-center relative overflow-hidden border border-slate-700/80 shadow-2xl">
-          
-          <!-- Language Selector -->
-          <div class="w-full flex items-center justify-between gap-2 mb-4 bg-slate-900/60 p-2 rounded-xl border border-slate-800">
-            <span class="text-xs text-slate-400 font-semibold flex items-center gap-1">
-              <i data-lucide="languages" class="w-3.5 h-3.5 text-amber-400"></i> Language:
-            </span>
-            <select id="voiceLanguageSelect" class="bg-slate-800 text-xs font-semibold text-white px-2.5 py-1.5 rounded-lg border border-slate-700 focus:outline-none focus:border-amber-500">
-              <option value="en-IN">🇬🇧 English (India)</option>
-              <option value="kn-IN" selected>🟡 Kannada (ಕನ್ನಡ)</option>
-              <option value="hi-IN">🇮🇳 Hindi (हिन्दी)</option>
-              <option value="ta-IN">🔴 Tamil (தமிழ்)</option>
-            </select>
-          </div>
-
-          <!-- Spoken TTS Read-Back / Interrupt Card -->
-          <div id="ttsStatusBanner" class="hidden w-full mb-3 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between text-xs text-amber-300">
-            <div class="flex items-center gap-2">
-              <div class="flex items-center gap-0.5">
-                <span class="wave-bar"></span>
-                <span class="wave-bar"></span>
-                <span class="wave-bar"></span>
-              </div>
-              <span id="ttsStatusLabel" class="font-medium">KiranaVoice Speaking...</span>
-            </div>
-            <button onclick="stopTTS()" class="px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-bold hover:bg-amber-400 flex items-center gap-1">
-              <i data-lucide="square" class="w-3 h-3 fill-current"></i> Stop Audio
-            </button>
-          </div>
-
-          <!-- Big Deliberate Microphone Button -->
-          <div class="my-3">
-            <button id="micBtn" onclick="toggleSpeechRecognition()" class="mic-wave-pulse relative w-28 h-28 rounded-full bg-gradient-to-tr from-amber-500 via-orange-500 to-amber-600 flex flex-col items-center justify-center text-slate-950 font-extrabold shadow-xl hover:scale-105 active:scale-95 transition-all touch-target">
-              <i data-lucide="mic" id="micIcon" class="w-10 h-10 mb-1"></i>
-              <span id="micLabel" class="text-[11px] uppercase tracking-wider font-black">Tap to Speak</span>
-            </button>
-          </div>
-
-          <!-- Status Indicator -->
-          <div class="mt-2 text-center">
-            <div id="micStatusText" class="text-sm font-semibold text-slate-300">
-              Ready for voice command
-            </div>
-            <p class="text-xs text-slate-500 mt-0.5">
-              Natural Kirana speech supported (English, Kannada, Hindi, Tamil & Hinglish)
-            </p>
-          </div>
-
-          <!-- Hands-Free Multi-Turn Toggle -->
-          <div class="mt-4 pt-3 border-t border-slate-800 w-full flex items-center justify-between text-xs text-slate-400">
-            <label for="autoListenToggle" class="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" id="autoListenToggle" class="w-4 h-4 accent-amber-500 rounded bg-slate-800 border-slate-700">
-              <span class="font-medium text-slate-300">Hands-Free Multi-Turn Mode</span>
-            </label>
-            <span class="text-[10px] text-amber-400/80 font-mono">(Auto-reopens mic)</span>
-          </div>
-
-        </div>
-
-        <!-- 1-Click Multilingual Sample Voice Chips -->
-        <div class="glass-panel rounded-2xl p-4 border border-slate-700/80">
-          <div class="flex items-center justify-between mb-2">
-            <h3 class="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
-              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
-              1-Click Sample Utterances (Test Right Away)
-            </h3>
-          </div>
-          <p class="text-[11px] text-slate-400 mb-2.5">
-            Click any chip to simulate live speech without microphone permissions:
-          </p>
-
-          <div class="space-y-2">
-            <!-- Kannada & Kanglish -->
-            <div>
-              <div class="text-[10px] font-bold text-slate-400 mb-1 flex items-center gap-1">🟡 Kannada / Kanglish:</div>
-              <div class="flex flex-wrap gap-1.5">
-                <button onclick="simulateQuery('ಹಾಲು ಎಷ್ಟು ಉಳಿದಿದೆ?')" class="sample-chip px-2.5 py-1 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-all">
-                  "ಹಾಲು ಎಷ್ಟು ಉಳಿದಿದೆ?"
-                </button>
-                <button onclick="simulateQuery('Suresh ge 300 rupayi udhar bari')" class="sample-chip px-2.5 py-1 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-all">
-                  "Suresh ge 300 rupayi udhar bari"
-                </button>
-              </div>
-            </div>
-
-            <!-- Hindi & Hinglish -->
-            <div>
-              <div class="text-[10px] font-bold text-slate-400 mb-1 flex items-center gap-1">🇮🇳 Hindi / Hinglish:</div>
-              <div class="flex flex-wrap gap-1.5">
-                <button onclick="simulateQuery('Ramesh ko 200 rupaye ka udhaar likho')" class="sample-chip px-2.5 py-1 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-all">
-                  "Ramesh ko 200 rupaye ka udhaar likho"
-                </button>
-                <button onclick="simulateQuery('5 packet maggi becha 70 rupaye mein')" class="sample-chip px-2.5 py-1 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-all">
-                  "5 packet maggi becha 70 rupaye mein"
-                </button>
-                <button onclick="simulateQuery('Aaj ka hisab batao')" class="sample-chip px-2.5 py-1 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-all">
-                  "Aaj ka hisab batao"
-                </button>
-              </div>
-            </div>
-
-            <!-- Tamil -->
-            <div>
-              <div class="text-[10px] font-bold text-slate-400 mb-1 flex items-center gap-1">🔴 Tamil:</div>
-              <div class="flex flex-wrap gap-1.5">
-                <button onclick="simulateQuery('ரமேஷ்க்கு 200 ரூபாய் கடன் எழுது')" class="sample-chip px-2.5 py-1 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-all">
-                  "ரமேஷ்க்கு 200 ரூபாய் கடன் எழுது"
-                </button>
-                <button onclick="simulateQuery('பால் எவ்வளவு கையிருப்பு உள்ளது?')" class="sample-chip px-2.5 py-1 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-all">
-                  "பால் எவ்வளவு கையிருப்பு உள்ளது?"
-                </button>
-              </div>
-            </div>
-
-            <!-- English -->
-            <div>
-              <div class="text-[10px] font-bold text-slate-400 mb-1 flex items-center gap-1">🇬🇧 English:</div>
-              <div class="flex flex-wrap gap-1.5">
-                <button onclick="simulateQuery('Sold 2 packets Nandini milk')" class="sample-chip px-2.5 py-1 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-all">
-                  "Sold 2 packets Nandini milk"
-                </button>
-                <button onclick="simulateQuery('What is today summary?')" class="sample-chip px-2.5 py-1 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-all">
-                  "What is today's summary?"
-                </button>
-              </div>
-            </div>
-
-            <!-- Ambiguous / Missing Quantity (Tests "Never Guess Bad Data" rule) -->
-            <div>
-              <div class="text-[10px] font-bold text-amber-400 mb-1 flex items-center gap-1">⚡ Ambiguous (Triggers Clarification Question):</div>
-              <div class="flex flex-wrap gap-1.5">
-                <button onclick="simulateQuery('Ravi bought milk')" class="sample-chip px-2.5 py-1 text-xs rounded-lg bg-amber-950/40 hover:bg-amber-900/60 border border-amber-600/40 text-amber-200 transition-all">
-                  "Ravi bought milk" (Missing Qty)
-                </button>
-                <button onclick="simulateQuery('Gave credit')" class="sample-chip px-2.5 py-1 text-xs rounded-lg bg-amber-950/40 hover:bg-amber-900/60 border border-amber-600/40 text-amber-200 transition-all">
-                  "Gave credit" (Missing Whom & Amount)
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-      </div>
-
-      <!-- Right Column: Conversation Timeline, Entities & Clarification Prompt -->
-      <div class="lg:w-7/12 flex flex-col glass-panel rounded-2xl p-4 border border-slate-700/80 shadow-xl min-h-[500px]">
-        
-        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
-          <div class="flex items-center gap-2">
-            <span class="w-3 h-3 rounded-full bg-amber-500"></span>
-            <h2 class="font-bold text-sm text-slate-100">Live Voice Dialogue & Extracted Entities</h2>
-          </div>
-          <button onclick="clearVoiceHistory()" class="text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1">
-            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Clear Feed
-          </button>
-        </div>
-
-        <!-- Chat Conversation Feed -->
-        <div id="voiceFeedContainer" class="flex-1 overflow-y-auto py-3 space-y-3 pr-1 max-h-[440px]">
-          <!-- Welcome message -->
-          <div class="flex gap-3">
-            <div class="w-8 h-8 rounded-full bg-amber-500 text-slate-950 font-bold flex items-center justify-center flex-shrink-0 text-xs">KV</div>
-            <div class="bg-slate-800/80 border border-slate-700 rounded-2xl rounded-tl-none p-3.5 max-w-lg text-xs leading-relaxed text-slate-200 shadow-md">
-              <p class="font-semibold text-amber-400 mb-1">Namaskara! KiranaVoice is active.</p>
-              <p>Speak naturally or click any sample chip above. I will automatically record sales, update inventory, manage Udhaar balances, or give you today's shop summary.</p>
-              <p class="mt-1 text-slate-400 text-[11px]">Notice: If any entity or quantity is ambiguous, I will pause and ask for clarification rather than saving incorrect store data.</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Pending Clarification Card (shown dynamically when clarification needed) -->
-        <div id="clarificationCard" class="hidden my-2 p-3 bg-amber-950/50 border-2 border-amber-500/70 rounded-xl text-xs animate-pulse-subtle">
-          <div class="flex items-center gap-2 text-amber-300 font-bold mb-1">
-            <i data-lucide="help-circle" class="w-4 h-4 text-amber-400"></i>
-            <span>Clarification Needed Before Saving:</span>
-          </div>
-          <p id="clarificationQuestionText" class="text-amber-100 font-semibold mb-2">How many packets or litres of milk were sold?</p>
-          <div id="quickClarificationOptions" class="flex flex-wrap gap-2">
-            <!-- Dynamic quick options injected via JS -->
-          </div>
-        </div>
-
-        <!-- Text Input Fallback (for mic-less or noisy shop floors) -->
-        <form id="textFallbackForm" onsubmit="handleTextSubmit(event)" class="pt-3 border-t border-slate-800 flex items-center gap-2">
-          <input type="text" id="voiceTextInput" placeholder="Type command here if mic is unavailable (e.g., Sold 2 Nandini milk)..." class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 transition-all">
-          <button type="submit" class="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-all shadow-md">
-            <span>Send</span>
-            <i data-lucide="send" class="w-3.5 h-3.5"></i>
-          </button>
-        </form>
-
-      </div>
-
-    </section>
-
-    <!-- TAB 2: 📊 OPERATIONS DASHBOARD & SMART ALERTS -->
-    <section id="tab-dashboard" class="tab-content hidden flex-1 flex flex-col gap-4">
-      
-      <!-- Top Metrics Grid -->
-      <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <!-- Metric 1: Today's Sales -->
-        <div class="glass-panel p-4 rounded-2xl border border-slate-700/80 shadow-md">
-          <div class="flex items-center justify-between text-slate-400 text-xs font-semibold mb-1">
-            <span>Today's Sales</span>
-            <i data-lucide="trending-up" class="w-4 h-4 text-emerald-400"></i>
-          </div>
-          <div class="text-2xl font-black text-white" id="dashTodaySales">₹0</div>
-          <div class="text-[11px] text-emerald-400 mt-1 flex items-center gap-1">
-            <span id="dashSalesCount">0</span> completed bills
-          </div>
-        </div>
-
-        <!-- Metric 2: Today's Expenses -->
-        <div class="glass-panel p-4 rounded-2xl border border-slate-700/80 shadow-md">
-          <div class="flex items-center justify-between text-slate-400 text-xs font-semibold mb-1">
-            <span>Restock & Expenses</span>
-            <i data-lucide="receipt" class="w-4 h-4 text-rose-400"></i>
-          </div>
-          <div class="text-2xl font-black text-white" id="dashTodayExpenses">₹0</div>
-          <div class="text-[11px] text-slate-400 mt-1">Wholesale & store expenses</div>
-        </div>
-
-        <!-- Metric 3: Estimated Gross Profit -->
-        <div class="glass-panel p-4 rounded-2xl border border-amber-500/40 shadow-md bg-amber-950/10">
-          <div class="flex items-center justify-between text-amber-300 text-xs font-bold mb-1">
-            <span>Est. Gross Profit</span>
-            <i data-lucide="sparkles" class="w-4 h-4 text-amber-400"></i>
-          </div>
-          <div class="text-2xl font-black text-amber-400" id="dashEstProfit">₹0</div>
-          <div class="text-[10px] text-amber-300/80 mt-1 font-mono">
-            *Explicitly estimated from item margins
-          </div>
-        </div>
-
-        <!-- Metric 4: Low Stock Count -->
-        <div class="glass-panel p-4 rounded-2xl border border-slate-700/80 shadow-md">
-          <div class="flex items-center justify-between text-slate-400 text-xs font-semibold mb-1">
-            <span>Low Stock Items</span>
-            <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-400"></i>
-          </div>
-          <div class="text-2xl font-black text-amber-400" id="dashLowStockCount">0</div>
-          <div class="text-[11px] text-slate-400 mt-1">Requires wholesale reorder</div>
-        </div>
-
-        <!-- Metric 5: Overdue Udhaar -->
-        <div class="glass-panel p-4 rounded-2xl border border-slate-700/80 shadow-md">
-          <div class="flex items-center justify-between text-slate-400 text-xs font-semibold mb-1">
-            <span>Overdue Udhaar (>15d)</span>
-            <i data-lucide="clock" class="w-4 h-4 text-rose-400"></i>
-          </div>
-          <div class="text-2xl font-black text-rose-400" id="dashOverdueCredit">₹0</div>
-          <div class="text-[11px] text-slate-400 mt-1">Pending customer settlement</div>
-        </div>
-      </div>
-
-      <!-- Prioritized Smart Alerts Section -->
-      <div class="glass-panel rounded-2xl p-5 border border-slate-700/80 shadow-xl">
-        <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-800">
-          <div class="flex items-center gap-2">
-            <i data-lucide="bell-ring" class="w-4 h-4 text-amber-400"></i>
-            <h3 class="font-bold text-sm text-white">Prioritized Kirana Smart Alerts</h3>
-          </div>
-          <span class="text-xs text-slate-400">Real-time shop floor diagnostics</span>
-        </div>
-
-        <div id="smartAlertsContainer" class="space-y-2.5">
-          <!-- Injected via JS -->
-        </div>
-      </div>
-
-    </section>
-
-    <!-- TAB 3: 📦 INVENTORY & AI CSV IMPORT -->
-    <section id="tab-inventory" class="tab-content hidden flex-1 flex flex-col gap-4">
-      
-      <!-- Inventory Action Bar -->
-      <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-900/60 p-3 rounded-2xl border border-slate-800">
-        <div class="flex items-center gap-2 flex-1 max-w-md">
-          <div class="relative w-full">
-            <i data-lucide="search" class="w-4 h-4 text-slate-500 absolute left-3 top-3"></i>
-            <input type="text" id="inventorySearchInput" oninput="filterInventory()" placeholder="Search item, category, or Kannada/Hindi name..." class="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500">
-          </div>
-        </div>
-
-        <div class="flex items-center gap-2">
-          <!-- Low Stock Filter -->
-          <button id="lowStockFilterBtn" onclick="toggleLowStockFilter()" class="px-3 py-2 rounded-xl border border-slate-700 bg-slate-800 text-xs font-semibold text-slate-300 hover:text-white flex items-center gap-1.5 transition-all">
-            <i data-lucide="filter" class="w-3.5 h-3.5 text-amber-400"></i>
-            <span>Low Stock Alert Only</span>
-          </button>
-
-          <!-- Add Item Modal Trigger -->
-          <button onclick="openAddItemModal()" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition-all shadow-md">
-            <i data-lucide="plus" class="w-4 h-4"></i>
-            <span>Add Item</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- AI-Assisted CSV Import Section -->
-      <div class="glass-panel p-4 rounded-2xl border border-slate-700/80 shadow-md">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h4 class="font-bold text-sm text-white flex items-center gap-1.5">
-              <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-400"></i>
-              AI-Assisted Wholesaler CSV Import & Margin Verifier
-            </h4>
-            <p class="text-xs text-slate-400">
-              Auto-maps column headers, flags negative margins or missing cost prices, and merges only after Owner confirmation.
-            </p>
-          </div>
-
-          <div class="flex items-center gap-2">
-            <!-- One Click Load Sample CSV -->
-            <button onclick="loadSampleWholesalerCSV()" class="px-3 py-1.5 rounded-lg bg-emerald-950/60 border border-emerald-500/50 hover:bg-emerald-900 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 transition-all">
-              <i data-lucide="download" class="w-3.5 h-3.5"></i>
-              <span>Load Sample Wholesaler CSV</span>
-            </button>
-
-            <!-- Custom File Upload -->
-            <label class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold cursor-pointer flex items-center gap-1.5 transition-all">
-              <i data-lucide="upload" class="w-3.5 h-3.5 text-amber-400"></i>
-              <span>Upload CSV File</span>
-              <input type="file" id="csvFileInput" accept=".csv" onchange="handleCSVUpload(event)" class="hidden">
-            </label>
-          </div>
-        </div>
-
-        <!-- CSV PREVIEW & APPROVAL CARD (Shown when CSV loaded) -->
-        <div id="csvPreviewCard" class="hidden mt-4 pt-4 border-t border-slate-800">
-          <!-- Injected dynamically -->
-        </div>
-      </div>
-
-      <!-- Inventory Table -->
-      <div class="glass-panel rounded-2xl border border-slate-700/80 overflow-hidden shadow-xl">
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs">
-            <thead class="bg-slate-900/90 text-slate-400 uppercase font-semibold border-b border-slate-800">
-              <tr>
-                <th class="p-3">Product Name & Vernacular</th>
-                <th class="p-3">Category</th>
-                <th class="p-3">Stock Quantity</th>
-                <th class="p-3">Cost Price</th>
-                <th class="p-3">Selling Price</th>
-                <th class="p-3">Status</th>
-                <th class="p-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody id="inventoryTableBody" class="divide-y divide-slate-800">
-              <!-- Injected via JS -->
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-    </section>
-
-    <!-- TAB 4: 📒 KHATA (UDHAAR) LEDGER & SIMULATED UPI -->
-    <section id="tab-khata" class="tab-content hidden flex-1 flex flex-col gap-4">
-      
-      <!-- Khata Summary Cards -->
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div class="glass-panel p-4 rounded-2xl border border-slate-700/80">
-          <span class="text-xs text-slate-400 font-semibold">Total Outstanding Udhaar</span>
-          <div class="text-2xl font-black text-amber-400" id="khataTotalOutstanding">₹0</div>
-          <span class="text-[11px] text-slate-400">Across neighborhood customer accounts</span>
-        </div>
-
-        <div class="glass-panel p-4 rounded-2xl border border-slate-700/80">
-          <span class="text-xs text-slate-400 font-semibold">Overdue Accounts (> 15 Days)</span>
-          <div class="text-2xl font-black text-rose-400" id="khataOverdueCount">0 Accounts</div>
-          <span class="text-[11px] text-rose-400/80">Requires prompt reminder message</span>
-        </div>
-
-        <div class="glass-panel p-4 rounded-2xl border border-slate-700/80 flex items-center justify-between">
-          <div>
-            <span class="text-xs text-slate-400 font-semibold">New Customer Khata</span>
-            <div class="text-xs text-slate-300 mt-1">Register credit account & limit</div>
-          </div>
-          <button onclick="openAddCustomerModal()" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1 transition-all">
-            <i data-lucide="user-plus" class="w-4 h-4"></i> Add Customer
-          </button>
-        </div>
-      </div>
-
-      <!-- Customers Table -->
-      <div class="glass-panel rounded-2xl border border-slate-700/80 overflow-hidden shadow-xl">
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs">
-            <thead class="bg-slate-900/90 text-slate-400 uppercase font-semibold border-b border-slate-800">
-              <tr>
-                <th class="p-3">Customer</th>
-                <th class="p-3">Phone</th>
-                <th class="p-3">Current Balance</th>
-                <th class="p-3">Credit Limit</th>
-                <th class="p-3">Status</th>
-                <th class="p-3">Last Transaction</th>
-                <th class="p-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody id="customersTableBody" class="divide-y divide-slate-800">
-              <!-- Injected via JS -->
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-    </section>
-
-    <!-- TAB 5: 🛡️ ROLE GUARDRAILS, APPROVALS & AUDIT TRAIL -->
-    <section id="tab-approvals" class="tab-content hidden flex-1 flex flex-col gap-4">
-      
-      <!-- Staff Guardrail Banner -->
-      <div class="bg-indigo-950/50 border border-indigo-700/50 p-4 rounded-2xl text-xs flex items-center justify-between shadow-md">
-        <div class="flex items-center gap-3">
-          <div class="w-8 h-8 rounded-xl bg-indigo-600 flex items-center justify-center font-bold text-white">
-            <i data-lucide="shield" class="w-4 h-4"></i>
-          </div>
-          <div>
-            <div class="font-bold text-indigo-200">Role-Based Guardrail System Active</div>
-            <p class="text-slate-400">
-              Staff members can record routine sales, inventory adjustments, and view stock. Sensitive actions (refunds, item deletions, credit limit alterations) are trapped and routed to the Owner Approval Queue.
-            </p>
-          </div>
-        </div>
-        <div class="text-right">
-          <span class="text-xs text-indigo-300 font-semibold">Active Role:</span>
-          <span id="activeRoleLabel" class="ml-1 px-2.5 py-1 rounded-md bg-amber-500 text-slate-950 font-black uppercase text-[10px]">Owner</span>
-        </div>
-      </div>
-
-      <!-- Owner Approval Queue Card -->
-      <div class="glass-panel rounded-2xl p-5 border border-slate-700/80 shadow-xl">
-        <div class="flex items-center justify-between pb-3 border-b border-slate-800 mb-3">
-          <div class="flex items-center gap-2">
-            <i data-lucide="list-checks" class="w-4 h-4 text-amber-400"></i>
-            <h3 class="font-bold text-sm text-white">Owner Approval Queue (Pending Verification)</h3>
-          </div>
-          <span id="queueCountPill" class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 text-xs font-semibold">0 items</span>
-        </div>
-
-        <div id="approvalsQueueContainer" class="space-y-3">
-          <!-- Injected via JS -->
-        </div>
-      </div>
-
-      <!-- Immutable Activity & Audit Log -->
-      <div class="glass-panel rounded-2xl p-5 border border-slate-700/80 shadow-xl">
-        <div class="flex items-center justify-between pb-3 border-b border-slate-800 mb-3">
-          <div class="flex items-center gap-2">
-            <i data-lucide="history" class="w-4 h-4 text-emerald-400"></i>
-            <h3 class="font-bold text-sm text-white">Immutable Activity & Audit Log</h3>
-          </div>
-          <span class="text-xs text-slate-400 font-mono">Real-time timestamped audit trail</span>
-        </div>
-
-        <div class="overflow-x-auto max-h-[350px]">
-          <table class="w-full text-left text-xs">
-            <thead class="bg-slate-900/90 text-slate-400 uppercase font-semibold border-b border-slate-800 sticky top-0">
-              <tr>
-                <th class="p-2.5">Time</th>
-                <th class="p-2.5">Role</th>
-                <th class="p-2.5">Action</th>
-                <th class="p-2.5">Record Type</th>
-                <th class="p-2.5">Details</th>
-                <th class="p-2.5">Status</th>
-              </tr>
-            </thead>
-            <tbody id="auditLogsTableBody" class="divide-y divide-slate-800">
-              <!-- Injected via JS -->
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-    </section>
-
-    <!-- TAB 6: ⚙️ SHOP SETUP & PREFERENCES -->
-    <section id="tab-settings" class="tab-content hidden flex-1 flex flex-col gap-4">
-      
-      <div class="glass-panel rounded-2xl p-6 border border-slate-700/80 shadow-xl max-w-2xl mx-auto w-full">
-        <div class="flex items-center gap-2 pb-4 border-b border-slate-800 mb-4">
-          <i data-lucide="store" class="w-5 h-5 text-amber-400"></i>
-          <h2 class="font-bold text-base text-white">Kirana Store Profile & Setup</h2>
-        </div>
-
-        <form id="settingsForm" onsubmit="saveShopSettings(event)" class="space-y-4 text-xs">
-          <div>
-            <label class="block font-semibold text-slate-300 mb-1">Store / Kirana Name</label>
-            <input type="text" id="settingShopName" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-amber-500 font-medium">
-          </div>
-
-          <div>
-            <label class="block font-semibold text-slate-300 mb-1">Owner Name</label>
-            <input type="text" id="settingOwnerName" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-amber-500 font-medium">
-          </div>
-
-          <div>
-            <label class="block font-semibold text-slate-300 mb-1">Location / Cross Road</label>
-            <input type="text" id="settingLocation" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-amber-500 font-medium">
-          </div>
-
-          <div>
-            <label class="block font-semibold text-slate-300 mb-1">Shop UPI VPA ID (For Customer QR & Simulated Receipts)</label>
-            <input type="text" id="settingUpiVpa" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-amber-500 font-mono">
-          </div>
-
-          <div>
-            <label class="block font-semibold text-slate-300 mb-1">Default Spoken Language</label>
-            <select id="settingDefaultLang" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-amber-500 font-medium">
-              <option value="kn-IN">🟡 Kannada (ಕನ್ನಡ)</option>
-              <option value="en-IN">🇬🇧 English (India)</option>
-              <option value="hi-IN">🇮🇳 Hindi (हिन्दी)</option>
-              <option value="ta-IN">🔴 Tamil (தமிழ்)</option>
-            </select>
-          </div>
-
-          <div class="pt-3 flex items-center justify-end gap-2">
-            <button type="submit" class="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl flex items-center gap-2 transition-all shadow-md">
-              <i data-lucide="save" class="w-4 h-4"></i> Save Settings
-            </button>
-          </div>
-        </form>
-      </div>
-
-    </section>
-
-  </main>
-
-  <!-- MODAL: ADD / EDIT INVENTORY ITEM -->
-  <div id="itemModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="glass-panel bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl">
-      <div class="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
-        <h3 class="font-bold text-sm text-white" id="itemModalTitle">Add Inventory Item</h3>
-        <button onclick="closeModal('itemModal')" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-
-      <form id="itemForm" onsubmit="submitInventoryItem(event)" class="space-y-3 text-xs">
-        <input type="hidden" id="itemId">
-        <div>
-          <label class="block font-medium text-slate-300 mb-1">Item Name</label>
-          <input type="text" id="itemName" required class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-white">
-        </div>
-        <div>
-          <label class="block font-medium text-slate-300 mb-1">Local / Vernacular Name (Kannada, Hindi, Tamil)</label>
-          <input type="text" id="itemLocalName" placeholder="e.g. ನಂದಿನಿ ಹಾಲು / नंदिनी दूध" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-white">
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="block font-medium text-slate-300 mb-1">Quantity</label>
-            <input type="number" step="0.1" id="itemQty" required class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-white">
-          </div>
-          <div>
-            <label class="block font-medium text-slate-300 mb-1">Unit</label>
-            <input type="text" id="itemUnit" placeholder="packet, kg, litre, pcs" required class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-white">
-          </div>
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="block font-medium text-slate-300 mb-1">Cost Price (₹)</label>
-            <input type="number" step="0.5" id="itemCostPrice" required class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-white">
-          </div>
-          <div>
-            <label class="block font-medium text-slate-300 mb-1">Selling Price (₹)</label>
-            <input type="number" step="0.5" id="itemSellingPrice" required class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-white">
-          </div>
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="block font-medium text-slate-300 mb-1">Min Stock Alert</label>
-            <input type="number" id="itemMinAlert" value="5" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-white">
-          </div>
-          <div>
-            <label class="block font-medium text-slate-300 mb-1">Category</label>
-            <input type="text" id="itemCategory" value="General" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-white">
-          </div>
-        </div>
-
-        <div class="pt-3 flex justify-end gap-2">
-          <button type="button" onclick="closeModal('itemModal')" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white">Cancel</button>
-          <button type="submit" class="px-4 py-2 rounded-xl bg-amber-500 font-bold text-slate-950 hover:bg-amber-400">Save Item</button>
-        </div>
-      </form>
+    <!-- ═══ MODALS ═══ -->
+    <div id="modalContainer" class="modal-backdrop hidden" onclick="if(event.target===this) closeModal()">
+      <div class="modal-card" id="modalContent"></div>
     </div>
+
   </div>
+</div>
 
-  <!-- MODAL: ADD CUSTOMER -->
-  <div id="customerModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="glass-panel bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl">
-      <div class="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
-        <h3 class="font-bold text-sm text-white">Register Customer Khata</h3>
-        <button onclick="closeModal('customerModal')" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-
-      <form id="customerForm" onsubmit="submitCustomer(event)" class="space-y-3 text-xs">
-        <div>
-          <label class="block font-medium text-slate-300 mb-1">Customer Full Name</label>
-          <input type="text" id="custName" required placeholder="e.g. Ramesh Kumar" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-white">
-        </div>
-        <div>
-          <label class="block font-medium text-slate-300 mb-1">Phone Number</label>
-          <input type="tel" id="custPhone" placeholder="10-digit mobile number" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-white">
-        </div>
-        <div>
-          <label class="block font-medium text-slate-300 mb-1">Credit Limit (₹)</label>
-          <input type="number" id="custLimit" value="2000" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-white">
-        </div>
-
-        <div class="pt-3 flex justify-end gap-2">
-          <button type="button" onclick="closeModal('customerModal')" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white">Cancel</button>
-          <button type="submit" class="px-4 py-2 rounded-xl bg-amber-500 font-bold text-slate-950 hover:bg-amber-400">Create Account</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- MODAL: RECORD PAYMENT -->
-  <div id="paymentModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="glass-panel bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-6 shadow-2xl">
-      <div class="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
-        <h3 class="font-bold text-sm text-white">Record Udhaar Repayment</h3>
-        <button onclick="closeModal('paymentModal')" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-
-      <form id="paymentForm" onsubmit="submitPayment(event)" class="space-y-3 text-xs">
-        <input type="hidden" id="payCustId">
-        <div>
-          <span class="text-slate-400">Customer:</span>
-          <div id="payCustName" class="font-bold text-sm text-white">Ramesh Kumar</div>
-          <div class="text-[11px] text-amber-400">Current Balance: ₹<span id="payCustBalance">0</span></div>
-        </div>
-
-        <div>
-          <label class="block font-medium text-slate-300 mb-1">Repayment Amount (₹)</label>
-          <input type="number" step="1" id="payAmount" required class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-white text-base font-bold">
-        </div>
-
-        <div>
-          <label class="block font-medium text-slate-300 mb-1">Payment Mode</label>
-          <select id="payMode" class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-white">
-            <option value="Cash">Cash at Counter</option>
-            <option value="UPI">UPI / QR Code</option>
-          </select>
-        </div>
-
-        <div class="pt-3 flex justify-end gap-2">
-          <button type="button" onclick="closeModal('paymentModal')" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white">Cancel</button>
-          <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-500 font-bold text-slate-950 hover:bg-emerald-400">Record ₹ Received</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- MODAL: SIMULATED UPI PAYMENT CHECK -->
-  <div id="upiModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="glass-panel bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl">
-      <div class="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
-        <div class="flex items-center gap-2">
-          <i data-lucide="qr-code" class="w-4 h-4 text-emerald-400"></i>
-          <h3 class="font-bold text-sm text-white">Simulated UPI Payment Verification</h3>
-        </div>
-        <button onclick="closeModal('upiModal')" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
-      </div>
-
-      <!-- Simulation Warning Disclaimer -->
-      <div class="mb-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
-        <div class="font-bold flex items-center gap-1.5 mb-0.5">
-          <i data-lucide="alert-circle" class="w-3.5 h-3.5"></i>
-          SIMULATION ENVIRONMENT
-        </div>
-        <p class="text-[11px] text-amber-200/90 leading-relaxed">
-          This checks a simulated UPI transaction reference. It never claims real settlement without a verified bank aggregator integration.
-        </p>
-      </div>
-
-      <div id="upiModalContent" class="space-y-3 text-xs">
-        <!-- Injected via JS -->
-      </div>
-    </div>
-  </div>
-
-  <!-- FOOTER -->
-  <footer class="bg-slate-900/80 border-t border-slate-800 py-3 px-4 text-center text-xs text-slate-500">
-    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
-      <div>KiranaVoice v1.0 • AI-Powered Kirana Business Management Agent</div>
-      <div class="flex items-center gap-2">
-        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-        <span>Zero-Key Hybrid Engine</span>
-      </div>
-    </div>
-  </footer>
-
-  <!-- Application Logic -->
-  <script src="/static/app.js"></script>
+<script src="/static/app.js?v=2"></script>
 </body>
 </html>

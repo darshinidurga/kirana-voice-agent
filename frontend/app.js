@@ -1,1367 +1,846 @@
-/**
- * KiranaVoice Frontend Core Application
- * Mobile-First, Multilingual Voice Assistant & Store Operations
- */
+// ═══════════════════════════════════════════════════════════════════════════════
+// KiranaVoice Frontend App — Paychain Fintech UI + Continuous Voice Co-Pilot
+// ═══════════════════════════════════════════════════════════════════════════════
 
-// Global State
-let currentRole = "owner"; // "owner" or "staff"
+let currentRole = "owner"; // "owner" | "staff"
 let isOnline = true;
-let pendingOfflineQueue = [];
-let pendingVoiceContext = null;
-let isListening = false;
-let autoListenNextTurn = false;
-let currentUtterance = null;
-let speechRecognitionInstance = null;
-let inventoryList = [];
-let customerList = [];
-let activeTab = "voice";
+let offlineQueue = JSON.parse(localStorage.getItem("kirana_offline_queue") || "[]");
+let pendingContext = null;
+let alertsExpanded = false;
+let currentCsvPreview = null;
 
-// Initialize Application on Page Load
-document.addEventListener("DOMContentLoaded", async () => {
-  // Init Lucide Icons
-  if (window.lucide) {
-    window.lucide.createIcons();
-  }
+// Continuous Speech Recognition State
+let speechRecognition = null;
+let isSessionActive = false;
+let isSpeakingTTS = false;
+let timerInterval = null;
+let sessionSeconds = 0;
 
-  // Load offline queue from localStorage
-  loadOfflineQueue();
-
-  // Load system status and shop settings
-  await fetchSystemStatus();
-  await refreshDashboard();
-  await refreshInventory();
-  await refreshCustomers();
-  await refreshApprovalsAndAudit();
-
-  // Setup Web Speech API
+// ─── INITIALIZATION ──────────────────────────────────────────────────────────
+document.addEventListener("DOMContentLoaded", () => {
   initWebSpeech();
-
-  // Bind Auto-Listen Toggle
-  const autoToggle = document.getElementById("autoListenToggle");
-  if (autoToggle) {
-    autoToggle.addEventListener("change", (e) => {
-      autoListenNextTurn = e.target.checked;
-    });
-  }
+  loadSystemStatus();
+  loadSettings();
+  refreshAllData();
+  updateOfflineUI();
 });
 
-// ==========================================
-// NAVIGATION & TABS
-// ==========================================
+async function refreshAllData() {
+  await Promise.all([
+    loadDashboard(),
+    loadInventory(),
+    loadCustomers(),
+    loadTransactions(),
+    loadApprovals(),
+    loadAuditLogs()
+  ]);
+}
 
-function switchTab(tabId) {
-  activeTab = tabId;
-  document.querySelectorAll(".tab-content").forEach(el => el.classList.add("hidden"));
-  document.querySelectorAll(".nav-tab").forEach(el => {
-    el.classList.remove("border-amber-500", "text-amber-400", "bg-slate-800/40");
-    el.classList.add("border-transparent", "text-slate-400");
+async function loadSystemStatus() {
+  try {
+    const res = await fetch("/api/status");
+    const data = await res.json();
+    const modeText = data.engine?.mode || "Local Voice Engine (Zero-Key)";
+    document.getElementById("engineStatusText").textContent = modeText;
+    document.getElementById("voiceEngineSubtext").textContent = modeText;
+  } catch (e) {
+    console.error("Status error", e);
+  }
+}
+
+async function loadSettings() {
+  try {
+    const res = await fetch("/api/settings");
+    const s = await res.json();
+    if (s.shop_name) document.getElementById("headerShopName").textContent = s.shop_name;
+    if (s.location) document.getElementById("headerShopLocation").textContent = s.location;
+    if (s.default_language) {
+      const sel = document.getElementById("voiceLanguageSelect");
+      if (sel) sel.value = s.default_language;
+    }
+  } catch (e) {}
+}
+
+// ─── NAVIGATION ──────────────────────────────────────────────────────────────
+function showSection(name) {
+  const sections = ["home", "stock", "khata", "audit"];
+  sections.forEach(s => {
+    document.getElementById(`${s}Section`)?.classList.toggle("hidden", s !== name);
+    document.getElementById(`nav${s.charAt(0).toUpperCase() + s.slice(1)}`)?.classList.toggle("active", s === name);
   });
 
-  const targetTab = document.getElementById(`tab-${tabId}`);
-  const targetBtn = document.getElementById(`tabBtn-${tabId}`);
-  if (targetTab) targetTab.classList.remove("hidden");
-  if (targetBtn) {
-    targetBtn.classList.add("border-amber-500", "text-amber-400", "bg-slate-800/40");
-    targetBtn.classList.remove("border-transparent", "text-slate-400");
-  }
+  const isHome = name === "home";
+  document.getElementById("heroSection").classList.toggle("hidden", !isHome);
+  document.getElementById("subpageHeader").classList.toggle("hidden", isHome);
 
-  if (window.lucide) window.lucide.createIcons();
-
-  // Tab specific refreshes
-  if (tabId === "dashboard") refreshDashboard();
-  if (tabId === "inventory") refreshInventory();
-  if (tabId === "khata") refreshCustomers();
-  if (tabId === "approvals") refreshApprovalsAndAudit();
-}
-
-// ==========================================
-// ROLE SWITCHER (OWNER VS STAFF)
-// ==========================================
-
-function setRole(role) {
-  currentRole = role;
-  const ownerBtn = document.getElementById("roleOwnerBtn");
-  const staffBtn = document.getElementById("roleStaffBtn");
-  const activeRoleLabel = document.getElementById("activeRoleLabel");
-
-  if (role === "owner") {
-    ownerBtn.className = "px-2.5 py-1 rounded-md font-semibold transition-all bg-amber-500 text-slate-950 shadow-sm flex items-center gap-1";
-    staffBtn.className = "px-2.5 py-1 rounded-md font-semibold transition-all text-slate-400 hover:text-white flex items-center gap-1";
-    if (activeRoleLabel) activeRoleLabel.textContent = "Owner";
-  } else {
-    staffBtn.className = "px-2.5 py-1 rounded-md font-semibold transition-all bg-amber-500 text-slate-950 shadow-sm flex items-center gap-1";
-    ownerBtn.className = "px-2.5 py-1 rounded-md font-semibold transition-all text-slate-400 hover:text-white flex items-center gap-1";
-    if (activeRoleLabel) activeRoleLabel.textContent = "Staff";
-  }
-
-  // Refresh UI elements that change per role
-  refreshInventoryTable();
-  refreshApprovalsAndAudit();
-}
-
-// ==========================================
-// OFFLINE-FIRST SIMULATOR & SYNC
-// ==========================================
-
-function toggleOnlineMode() {
-  isOnline = !isOnline;
-  const toggleBtn = document.getElementById("onlineToggleBtn");
-  const toggleText = document.getElementById("onlineToggleText");
-  const offlineBanner = document.getElementById("offlineBanner");
-
-  if (isOnline) {
-    toggleBtn.className = "px-2.5 py-1 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-all bg-emerald-950/40 border-emerald-500/40 text-emerald-400";
-    toggleText.textContent = "Online";
-    offlineBanner.classList.add("hidden");
-
-    // Automatically sync offline queue
-    syncOfflineQueue();
-  } else {
-    toggleBtn.className = "px-2.5 py-1 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-all bg-orange-950/60 border-orange-500/60 text-orange-400";
-    toggleText.textContent = "Offline Simulator";
-    offlineBanner.classList.remove("hidden");
-  }
-}
-
-function loadOfflineQueue() {
-  try {
-    const raw = localStorage.getItem("kirana_offline_queue");
-    if (raw) pendingOfflineQueue = JSON.parse(raw);
-  } catch (e) {
-    pendingOfflineQueue = [];
-  }
-}
-
-function saveOfflineQueue() {
-  localStorage.setItem("kirana_offline_queue", JSON.stringify(pendingOfflineQueue));
-}
-
-function queueOfflineAction(actionType, payload) {
-  const item = {
-    id: `off-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-    action_type: actionType,
-    payload: payload,
-    role: currentRole,
-    client_timestamp: new Date().toISOString()
+  const titles = {
+    stock: "Stock & CSV Import",
+    khata: "Customer Khata (Udhaar)",
+    audit: "Approvals & Audit Trail"
   };
-  pendingOfflineQueue.push(item);
-  saveOfflineQueue();
-  alert(`Action queued locally [Pending Sync]: ${actionType}. Will sync when reconnected online.`);
+  if (!isHome) {
+    document.getElementById("subpageTitle").textContent = titles[name] || "";
+  }
+}
+
+// ─── ROLE & ONLINE/OFFLINE TOGGLES ───────────────────────────────────────────
+function toggleRole() {
+  currentRole = currentRole === "owner" ? "staff" : "owner";
+  const label = currentRole === "owner" ? "👤 Owner" : "🧑‍💼 Staff";
+  ["roleToggleBtn", "subRoleBadge"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.textContent = label;
+      el.classList.toggle("role-staff", currentRole === "staff");
+    }
+  });
+}
+
+async function toggleOnline() {
+  isOnline = !isOnline;
+  updateOfflineUI();
+  if (isOnline && offlineQueue.length > 0) {
+    await syncOfflineQueue();
+  }
+}
+
+function updateOfflineUI() {
+  const btn = document.getElementById("onlineToggleBtn");
+  const txt = document.getElementById("onlineStatusText");
+  const banner = document.getElementById("offlineSyncBanner");
+  const countEl = document.getElementById("offlineQueueCount");
+
+  btn.classList.toggle("is-offline", !isOnline);
+  txt.textContent = isOnline ? "Online" : "Offline";
+  banner.classList.toggle("hidden", isOnline && offlineQueue.length === 0);
+  countEl.textContent = `${offlineQueue.length} entr${offlineQueue.length === 1 ? "y" : "ies"} queued locally (Pending Sync)`;
 }
 
 async function syncOfflineQueue() {
-  if (pendingOfflineQueue.length === 0) return;
-
+  if (offlineQueue.length === 0) return;
   try {
     const res = await fetch("/api/sync/batch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ actions: pendingOfflineQueue })
+      body: JSON.stringify({ entries: offlineQueue, role: currentRole })
     });
     const data = await res.json();
     if (data.success) {
-      pendingOfflineQueue = [];
-      saveOfflineQueue();
-      refreshDashboard();
-      refreshInventory();
-      refreshCustomers();
-      refreshApprovalsAndAudit();
-      alert(`Successfully synchronized ${data.synced_count} offline actions with store database!`);
-    }
-  } catch (err) {
-    console.error("Offline sync error:", err);
-  }
-}
-
-// ==========================================
-// SYSTEM STATUS & DEMO RESET
-// ==========================================
-
-async function fetchSystemStatus() {
-  try {
-    const res = await fetch("/api/status");
-    const data = await res.json();
-    if (data.settings) {
-      const headerShopName = document.getElementById("headerShopName");
-      const headerShopLocation = document.getElementById("headerShopLocation");
-      if (headerShopName && data.settings.shop_name) headerShopName.textContent = data.settings.shop_name;
-      if (headerShopLocation && data.settings.location) headerShopLocation.textContent = data.settings.location;
-
-      const setShopName = document.getElementById("settingShopName");
-      const setOwnerName = document.getElementById("settingOwnerName");
-      const setLocation = document.getElementById("settingLocation");
-      const setUpiVpa = document.getElementById("settingUpiVpa");
-      const setDefaultLang = document.getElementById("settingDefaultLang");
-
-      if (setShopName) setShopName.value = data.settings.shop_name || "";
-      if (setOwnerName) setOwnerName.value = data.settings.owner_name || "";
-      if (setLocation) setLocation.value = data.settings.location || "";
-      if (setUpiVpa) setUpiVpa.value = data.settings.upi_vpa || "";
-      if (setDefaultLang) setDefaultLang.value = data.settings.default_language || "kn-IN";
-    }
-
-    if (data.engine) {
-      const engineText = document.getElementById("engineStatusText");
-      if (engineText) engineText.textContent = data.engine.mode;
+      offlineQueue = [];
+      localStorage.setItem("kirana_offline_queue", "[]");
+      updateOfflineUI();
+      refreshAllData();
+      alert(`✅ Synced ${data.synced_count || "all"} offline entries cleanly!`);
     }
   } catch (e) {
-    console.error("Error loading status:", e);
+    console.error("Sync failed", e);
   }
 }
 
-async function confirmResetDemo() {
-  if (confirm("Reset demo database? This will restore all default Kirana inventory, customer khata balances, and past transactions.")) {
-    try {
-      const res = await fetch("/api/demo/reset", { method: "POST" });
-      const data = await res.json();
-      if (data.success) {
-        alert("Demo database has been successfully restored to pristine state!");
-        await refreshDashboard();
-        await refreshInventory();
-        await refreshCustomers();
-        await refreshApprovalsAndAudit();
-      }
-    } catch (e) {
-      alert("Error resetting demo database.");
-    }
+async function resetDemo() {
+  if (!confirm("Restore clean demo seed data?")) return;
+  const res = await fetch("/api/demo/reset", { method: "POST" });
+  const data = await res.json();
+  if (data.success) {
+    pendingContext = null;
+    document.getElementById("voiceFeedContainer").innerHTML = "";
+    refreshAllData();
   }
 }
 
-// ==========================================
-// WEB SPEECH API & VOICE ASSISTANT
-// ==========================================
-
-function initWebSpeech() {
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRecognition) {
-    console.warn("Web Speech API not supported in this browser. Text input fallback available.");
-    return;
-  }
-
-  speechRecognitionInstance = new SpeechRecognition();
-  speechRecognitionInstance.continuous = false;
-  speechRecognitionInstance.interimResults = false;
-
-  speechRecognitionInstance.onstart = () => {
-    isListening = true;
-    updateMicUI(true);
-  };
-
-  speechRecognitionInstance.onresult = (event) => {
-    const transcript = event.results[0][0].transcript;
-    handleVoiceUtterance(transcript);
-  };
-
-  speechRecognitionInstance.onerror = (event) => {
-    console.warn("Speech recognition error:", event.error);
-    isListening = false;
-    updateMicUI(false);
-  };
-
-  speechRecognitionInstance.onend = () => {
-    isListening = false;
-    updateMicUI(false);
-  };
-}
-
-function toggleSpeechRecognition() {
-  if (!speechRecognitionInstance) {
-    alert("Speech recognition is not supported in this browser. Please use the text input fallback or sample chips!");
-    return;
-  }
-
-  if (isListening) {
-    speechRecognitionInstance.stop();
-  } else {
-    // Stop any ongoing TTS audio
-    stopTTS();
-
-    const langSelect = document.getElementById("voiceLanguageSelect");
-    speechRecognitionInstance.lang = langSelect ? langSelect.value : "kn-IN";
-    try {
-      speechRecognitionInstance.start();
-    } catch (e) {
-      console.warn("Could not start recognition:", e);
-    }
-  }
-}
-
-function updateMicUI(listening) {
-  const micBtn = document.getElementById("micBtn");
-  const micLabel = document.getElementById("micLabel");
-  const micStatus = document.getElementById("micStatusText");
-
-  if (listening) {
-    micBtn.classList.add("is-listening", "glow-amber");
-    micLabel.textContent = "Listening...";
-    micStatus.textContent = "Listening to Kirana voice command...";
-    micStatus.className = "text-sm font-bold text-amber-400 animate-pulse";
-  } else {
-    micBtn.classList.remove("is-listening", "glow-amber");
-    micLabel.textContent = "Tap to Speak";
-    micStatus.textContent = "Ready for voice command";
-    micStatus.className = "text-sm font-semibold text-slate-300";
-  }
-}
-
-function simulateQuery(text) {
-  stopTTS();
-  handleVoiceUtterance(text);
-}
-
-function handleTextSubmit(e) {
-  e.preventDefault();
-  const input = document.getElementById("voiceTextInput");
-  if (!input || !input.value.trim()) return;
-  const text = input.value.trim();
-  input.value = "";
-  stopTTS();
-  handleVoiceUtterance(text);
-}
-
-async function handleVoiceUtterance(text) {
-  appendUserMessage(text);
-
-  const langSelect = document.getElementById("voiceLanguageSelect");
-  const selectedLang = langSelect ? langSelect.value : "en-IN";
-
-  // If in offline mode, queue simple sales/credit or notify
-  if (!isOnline) {
-    const fallbackResponse = `[Offline Mode] Recorded speech locally: "${text}". Queued for sync when online.`;
-    appendAssistantMessage({
-      intent: "offline_queued",
-      confidence: 0.9,
-      response_text: fallbackResponse,
-      action_executed: true,
-      requires_clarification: false
-    });
-    queueOfflineAction("voice_utterance", { text: text });
-    speakTTS(fallbackResponse, selectedLang);
-    return;
-  }
-
-  try {
-    const payload = {
-      text: text,
-      language: selectedLang,
-      role: currentRole,
-      pending_context: pendingVoiceContext
-    };
-
-    const res = await fetch("/api/voice/process", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-
-    // Check if clarification is required (Never guess bad data!)
-    if (data.requires_clarification) {
-      pendingVoiceContext = data.pending_context;
-      showClarificationPrompt(data);
-    } else {
-      pendingVoiceContext = null;
-      hideClarificationPrompt();
-    }
-
-    appendAssistantMessage(data);
-
-    // Speak audio read-back
-    if (data.response_text) {
-      speakTTS(data.response_text, selectedLang, () => {
-        // If hands-free multi-turn is on, re-activate mic after speaking
-        if (autoListenNextTurn && !isListening) {
-          setTimeout(() => toggleSpeechRecognition(), 600);
-        }
-      });
-    }
-
-    // Refresh background data if action modified database
-    if (data.action_executed) {
-      refreshDashboard();
-      refreshInventory();
-      refreshCustomers();
-      refreshApprovalsAndAudit();
-    }
-  } catch (err) {
-    console.error("Voice processing error:", err);
-    appendAssistantMessage({
-      intent: "error",
-      confidence: 0.0,
-      response_text: "Connection error communicating with KiranaVoice engine. Please retry.",
-      action_executed: false
-    });
-  }
-}
-
-// ==========================================
-// CONVERSATION FEED RENDERING
-// ==========================================
-
-function appendUserMessage(text) {
-  const container = document.getElementById("voiceFeedContainer");
-  const msgDiv = document.createElement("div");
-  msgDiv.className = "flex justify-end gap-2";
-  msgDiv.innerHTML = `
-    <div class="bg-amber-500 text-slate-950 rounded-2xl rounded-tr-none px-4 py-2.5 max-w-sm text-xs font-semibold shadow-md">
-      ${escapeHtml(text)}
-    </div>
-    <div class="w-7 h-7 rounded-full bg-slate-700 text-slate-300 font-bold flex items-center justify-center flex-shrink-0 text-xs">
-      You
-    </div>
-  `;
-  container.appendChild(msgDiv);
-  container.scrollTop = container.scrollHeight;
-}
-
-function appendAssistantMessage(data) {
-  const container = document.getElementById("voiceFeedContainer");
-  const msgDiv = document.createElement("div");
-  msgDiv.className = "flex gap-2.5";
-
-  let entitiesHtml = "";
-  if (data.entities && Object.keys(data.entities).length > 0) {
-    const chips = [];
-    if (data.entities.product) chips.push(`<span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-amber-300">📦 ${data.entities.product}</span>`);
-    if (data.entities.quantity) chips.push(`<span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-emerald-300">🔢 Qty: ${data.entities.quantity} ${data.entities.unit || ''}</span>`);
-    if (data.entities.amount) chips.push(`<span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-emerald-300">₹ Amount: ${data.entities.amount}</span>`);
-    if (data.entities.customer) chips.push(`<span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-sky-300">👤 ${data.entities.customer}</span>`);
-    entitiesHtml = `<div class="flex flex-wrap gap-1 mt-2 text-[10px] font-mono">${chips.join("")}</div>`;
-  }
-
-  const confidencePct = Math.round((data.confidence || 0.95) * 100);
-
-  msgDiv.innerHTML = `
-    <div class="w-8 h-8 rounded-full bg-amber-500 text-slate-950 font-bold flex items-center justify-center flex-shrink-0 text-xs shadow-md">
-      KV
-    </div>
-    <div class="bg-slate-800/90 border border-slate-700 rounded-2xl rounded-tl-none p-3 max-w-md text-xs leading-relaxed text-slate-200 shadow-md">
-      <div class="flex items-center justify-between gap-2 mb-1">
-        <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${data.requires_clarification ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'}">
-          ${data.intent || 'Response'}
-        </span>
-        <span class="text-[10px] text-slate-400 font-mono">${confidencePct}% Confidence</span>
-      </div>
-      
-      <p class="font-medium text-white">${escapeHtml(data.response_text || '')}</p>
-      ${entitiesHtml}
-    </div>
-  `;
-
-  container.appendChild(msgDiv);
-  container.scrollTop = container.scrollHeight;
-  if (window.lucide) window.lucide.createIcons();
-}
-
-function showClarificationPrompt(data) {
-  const card = document.getElementById("clarificationCard");
-  const qText = document.getElementById("clarificationQuestionText");
-  const optionsContainer = document.getElementById("quickClarificationOptions");
-  if (!card || !qText || !optionsContainer) return;
-
-  qText.textContent = data.clarification_question || "Please clarify the missing detail:";
-  optionsContainer.innerHTML = "";
-
-  // Suggest relevant quick reply chips based on field needed
-  const field = data.pending_context ? data.pending_context.field : "";
-  let quickPicks = [];
-  if (field === "quantity_or_amount") {
-    quickPicks = ["1 packet", "2 packets", "500 ml", "1 kg", "₹50", "₹100"];
-  } else if (field === "customer") {
-    quickPicks = ["Ramesh Kumar", "Suresh Gowda", "Lakshmi Amma", "Anita Patel"];
-  } else if (field === "product") {
-    quickPicks = ["Nandini Milk", "Aashirvaad Atta", "Fortune Oil", "Sugar (1kg)"];
-  } else {
-    quickPicks = ["1 packet", "₹200", "Ramesh Kumar"];
-  }
-
-  quickPicks.forEach(val => {
-    const btn = document.createElement("button");
-    btn.className = "px-2.5 py-1 text-xs rounded-lg bg-amber-500 text-slate-950 font-bold hover:bg-amber-400 transition-all";
-    btn.textContent = val;
-    btn.onclick = () => {
-      handleVoiceUtterance(val);
-    };
-    optionsContainer.appendChild(btn);
-  });
-
-  card.classList.remove("hidden");
-}
-
-function hideClarificationPrompt() {
-  const card = document.getElementById("clarificationCard");
-  if (card) card.classList.add("hidden");
-}
-
-function clearVoiceHistory() {
-  const container = document.getElementById("voiceFeedContainer");
-  if (container) {
-    container.innerHTML = `
-      <div class="flex gap-3">
-        <div class="w-8 h-8 rounded-full bg-amber-500 text-slate-950 font-bold flex items-center justify-center flex-shrink-0 text-xs">KV</div>
-        <div class="bg-slate-800/80 border border-slate-700 rounded-2xl rounded-tl-none p-3.5 max-w-lg text-xs leading-relaxed text-slate-200 shadow-md">
-          <p class="font-semibold text-amber-400 mb-1">Feed cleared.</p>
-          <p>Ready for your next shop floor instruction.</p>
-        </div>
-      </div>
-    `;
-  }
-}
-
-// ==========================================
-// SPOKEN TTS AUDIO & INTERRUPT CONTROL
-// ==========================================
-
-function speakTTS(text, lang = "en-IN", onComplete = null) {
-  if (!window.speechSynthesis) return;
-
-  stopTTS();
-
-  currentUtterance = new SpeechSynthesisUtterance(text);
-  currentUtterance.lang = lang;
-  currentUtterance.rate = 1.0;
-  currentUtterance.pitch = 1.0;
-
-  const ttsBanner = document.getElementById("ttsStatusBanner");
-  if (ttsBanner) ttsBanner.classList.remove("hidden");
-
-  currentUtterance.onend = () => {
-    if (ttsBanner) ttsBanner.classList.add("hidden");
-    currentUtterance = null;
-    if (onComplete) onComplete();
-  };
-
-  currentUtterance.onerror = () => {
-    if (ttsBanner) ttsBanner.classList.add("hidden");
-    currentUtterance = null;
-  };
-
-  window.speechSynthesis.speak(currentUtterance);
-}
-
-function stopTTS() {
-  if (window.speechSynthesis) {
-    window.speechSynthesis.cancel();
-  }
-  const ttsBanner = document.getElementById("ttsStatusBanner");
-  if (ttsBanner) ttsBanner.classList.add("hidden");
-  currentUtterance = null;
-}
-
-// ==========================================
-// DASHBOARD & SMART ALERTS
-// ==========================================
-
-async function refreshDashboard() {
+// ─── DASHBOARD, ALERTS & TRANSACTIONS ────────────────────────────────────────
+async function loadDashboard() {
   try {
     const res = await fetch("/api/dashboard/summary");
-    const data = await res.json();
+    const d = await res.json();
+    document.getElementById("heroTodaySales").textContent = `₹${Math.round(d.today_sales || 0)}`;
+    document.getElementById("heroEstProfit").textContent = `₹${Math.round(d.estimated_gross_profit || 0)}`;
+    document.getElementById("kpiLowStock").textContent = d.low_stock_count ?? 0;
+    document.getElementById("kpiOverdueCredit").textContent = `₹${Math.round(d.overdue_credit_total || 0)}`;
+    document.getElementById("kpiPendingApprovals").textContent = d.pending_approvals ?? 0;
 
-    document.getElementById("dashTodaySales").textContent = `₹${data.today_sales.toLocaleString('en-IN')}`;
-    document.getElementById("dashSalesCount").textContent = data.sales_transactions_count;
-    document.getElementById("dashTodayExpenses").textContent = `₹${data.today_expenses.toLocaleString('en-IN')}`;
-    document.getElementById("dashEstProfit").textContent = `₹${data.estimated_gross_profit.toLocaleString('en-IN')}`;
-    document.getElementById("dashLowStockCount").textContent = data.low_stock_count;
-    document.getElementById("dashOverdueCredit").textContent = `₹${data.overdue_credit_total.toLocaleString('en-IN')}`;
-
-    // Render smart alerts
-    const alertsContainer = document.getElementById("smartAlertsContainer");
-    alertsContainer.innerHTML = "";
-
-    if (data.smart_alerts && data.smart_alerts.length > 0) {
-      data.smart_alerts.forEach(alertItem => {
-        let badgeClass = "badge-info";
-        let iconName = "info";
-        if (alertItem.severity === "Critical") {
-          badgeClass = "badge-critical";
-          iconName = "alert-circle";
-        } else if (alertItem.severity === "Important") {
-          badgeClass = "badge-important";
-          iconName = "alert-triangle";
-        }
-
-        const div = document.createElement("div");
-        div.className = "flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-900/60 border border-slate-800 text-xs";
-        div.innerHTML = `
-          <div class="flex items-start gap-2.5">
-            <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase ${badgeClass} mt-0.5">
-              ${alertItem.severity}
-            </span>
-            <div>
-              <div class="font-bold text-white">${escapeHtml(alertItem.title)}</div>
-              <div class="text-slate-400 mt-0.5">${escapeHtml(alertItem.description)}</div>
-            </div>
-          </div>
-          <button onclick="handleAlertAction('${alertItem.action_text}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 font-semibold text-[11px] whitespace-nowrap">
-            ${escapeHtml(alertItem.action_text)}
-          </button>
-        `;
-        alertsContainer.appendChild(div);
-      });
-    }
-
-    if (window.lucide) window.lucide.createIcons();
-  } catch (err) {
-    console.error("Dashboard refresh error:", err);
-  }
-}
-
-function handleAlertAction(action) {
-  if (action === "Check Inventory" || action === "Inspect Expiries") {
-    switchTab("inventory");
-  } else if (action === "View Khata Ledger") {
-    switchTab("khata");
-  } else if (action === "Try Mic") {
-    switchTab("voice");
-    toggleSpeechRecognition();
-  }
-}
-
-// ==========================================
-// INVENTORY & CSV IMPORT
-// ==========================================
-
-async function refreshInventory() {
-  try {
-    const res = await fetch("/api/inventory");
-    inventoryList = await res.json();
-    refreshInventoryTable();
+    const alerts = d.smart_alerts || [];
+    document.getElementById("alertsCountBadge").textContent = alerts.length;
+    const list = document.getElementById("smartAlertsList");
+    list.innerHTML = alerts.length
+      ? alerts.map(a => {
+          const cls = a.severity === "Critical" ? "alert-critical" : a.severity === "Important" ? "alert-important" : "alert-info";
+          return `<div class="alert-item ${cls}">
+            <span>${a.severity === "Critical" ? "🔴" : a.severity === "Important" ? "🟠" : "🔵"}</span>
+            <div><strong>${a.severity}: ${a.title}</strong><div>${a.detail || a.message || ""}</div></div>
+          </div>`;
+        }).join("")
+      : `<div style="font-size:12px;color:var(--text-secondary);">All clear — no active alerts.</div>`;
   } catch (e) {
-    console.error("Inventory fetch error:", e);
+    console.error("Dashboard load error", e);
   }
 }
 
-let lowStockFilterActive = false;
-
-function toggleLowStockFilter() {
-  lowStockFilterActive = !lowStockFilterActive;
-  const btn = document.getElementById("lowStockFilterBtn");
-  if (lowStockFilterActive) {
-    btn.className = "px-3 py-2 rounded-xl border border-amber-500 bg-amber-950/40 text-xs font-semibold text-amber-300 flex items-center gap-1.5 transition-all";
-  } else {
-    btn.className = "px-3 py-2 rounded-xl border border-slate-700 bg-slate-800 text-xs font-semibold text-slate-300 hover:text-white flex items-center gap-1.5 transition-all";
-  }
-  refreshInventoryTable();
+function toggleAlertsExpand() {
+  alertsExpanded = !alertsExpanded;
+  document.getElementById("smartAlertsList").classList.toggle("hidden", !alertsExpanded);
+  document.getElementById("alertsToggleBtn").textContent = alertsExpanded ? "Hide" : "Show";
 }
 
-function filterInventory() {
-  refreshInventoryTable();
-}
-
-function refreshInventoryTable() {
-  const tbody = document.getElementById("inventoryTableBody");
-  if (!tbody) return;
-  tbody.innerHTML = "";
-
-  const searchInput = document.getElementById("inventorySearchInput");
-  const query = searchInput ? searchInput.value.toLowerCase().trim() : "";
-
-  const filtered = inventoryList.filter(item => {
-    if (lowStockFilterActive && item.quantity > item.min_stock_alert) return false;
-    if (query) {
-      const matchName = item.name.toLowerCase().includes(query);
-      const matchLocal = item.local_name && item.local_name.toLowerCase().includes(query);
-      const matchCat = item.category.toLowerCase().includes(query);
-      return matchName || matchLocal || matchCat;
+async function loadTransactions() {
+  try {
+    const res = await fetch("/api/transactions?limit=8");
+    const txs = await res.json();
+    const container = document.getElementById("recentTransactionsList");
+    if (!txs.length) {
+      container.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);">No transactions yet.</div>`;
+      return;
     }
-    return true;
-  });
+    container.innerHTML = txs.map(t => {
+      const iconCls = t.type === "sale" ? "sale" : t.type.includes("credit") ? "credit" : "expense";
+      const icon = t.type === "sale" ? "🛒" : t.type.includes("credit") ? "📒" : "💸";
+      return `<div class="list-item">
+        <div class="list-item-left">
+          <div class="list-icon ${iconCls}">${icon}</div>
+          <div>
+            <div class="list-title">${escapeHtml(t.details || t.type)}</div>
+            <div class="list-sub">${t.role.toUpperCase()} • ${formatTime(t.timestamp)}</div>
+          </div>
+        </div>
+        <div class="list-amount">₹${Math.round(t.amount)}</div>
+      </div>`;
+    }).join("");
+  } catch (e) {}
+}
 
-  if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" class="p-6 text-center text-slate-500">No inventory items matched your criteria.</td></tr>`;
+// ─── INVENTORY & CSV ─────────────────────────────────────────────────────────
+let cachedInventory = [];
+
+async function loadInventory() {
+  const res = await fetch("/api/inventory");
+  cachedInventory = await res.json();
+  renderInventory();
+}
+
+function renderInventory() {
+  const q = (document.getElementById("inventorySearch")?.value || "").toLowerCase();
+  const filtered = cachedInventory.filter(i => i.name.toLowerCase().includes(q) || (i.category || "").toLowerCase().includes(q));
+  const card = document.getElementById("inventoryListCard");
+  if (!filtered.length) {
+    card.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);">No matching items.</div>`;
     return;
   }
-
-  filtered.forEach(item => {
+  card.innerHTML = filtered.map(item => {
     const isLow = item.quantity <= item.min_stock_alert;
-    const tr = document.createElement("tr");
-    tr.className = "hover:bg-slate-800/40 transition-colors";
-
-    tr.innerHTML = `
-      <td class="p-3">
-        <div class="font-bold text-white">${escapeHtml(item.name)}</div>
-        ${item.local_name ? `<div class="text-[11px] text-amber-400/90 font-medium">${escapeHtml(item.local_name)}</div>` : ''}
-      </td>
-      <td class="p-3 text-slate-400 font-medium">${escapeHtml(item.category)}</td>
-      <td class="p-3 font-extrabold ${isLow ? 'text-amber-400' : 'text-slate-100'}">
-        ${item.quantity} ${escapeHtml(item.unit)}
-      </td>
-      <td class="p-3 text-slate-400 font-mono">₹${item.cost_price.toFixed(1)}</td>
-      <td class="p-3 font-bold text-emerald-400 font-mono">₹${item.selling_price.toFixed(1)}</td>
-      <td class="p-3">
-        ${isLow 
-          ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/40 animate-pulse">Low Stock</span>`
-          : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">In Stock</span>`
-        }
-      </td>
-      <td class="p-3 text-right">
-        <div class="flex items-center justify-end gap-1.5">
-          <button onclick="editInventoryItem(${item.id})" title="Edit" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">
-            <i data-lucide="edit-2" class="w-3.5 h-3.5"></i>
-          </button>
-          <button onclick="deleteInventoryItem(${item.id})" title="${currentRole === 'staff' ? 'Queue for Owner Deletion' : 'Delete Item'}" class="p-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900 border border-rose-800/50 text-rose-300">
-            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-          </button>
+    return `<div class="list-item">
+      <div style="min-width:0;">
+        <div class="list-title">${escapeHtml(item.name)}</div>
+        <div class="list-sub">
+          ₹${item.selling_price}/${item.unit} •
+          <span class="badge ${isLow ? "badge-danger" : "badge-success"}">${item.quantity} ${item.unit} ${isLow ? "LOW" : "OK"}</span>
         </div>
-      </td>
-    `;
-    tbody.appendChild(tr);
-  });
-
-  if (window.lucide) window.lucide.createIcons();
-}
-
-function openAddItemModal() {
-  document.getElementById("itemModalTitle").textContent = "Add Inventory Item";
-  document.getElementById("itemForm").reset();
-  document.getElementById("itemId").value = "";
-  openModal("itemModal");
-}
-
-function editInventoryItem(id) {
-  const item = inventoryList.find(i => i.id === id);
-  if (!item) return;
-
-  document.getElementById("itemModalTitle").textContent = "Edit Inventory Item";
-  document.getElementById("itemId").value = item.id;
-  document.getElementById("itemName").value = item.name;
-  document.getElementById("itemLocalName").value = item.local_name || "";
-  document.getElementById("itemQty").value = item.quantity;
-  document.getElementById("itemUnit").value = item.unit;
-  document.getElementById("itemCostPrice").value = item.cost_price;
-  document.getElementById("itemSellingPrice").value = item.selling_price;
-  document.getElementById("itemMinAlert").value = item.min_stock_alert;
-  document.getElementById("itemCategory").value = item.category;
-
-  openModal("itemModal");
-}
-
-async function submitInventoryItem(e) {
-  e.preventDefault();
-  const id = document.getElementById("itemId").value;
-  const payload = {
-    id: id ? parseInt(id) : null,
-    name: document.getElementById("itemName").value.trim(),
-    local_name: document.getElementById("itemLocalName").value.trim(),
-    quantity: parseFloat(document.getElementById("itemQty").value),
-    unit: document.getElementById("itemUnit").value.trim(),
-    cost_price: parseFloat(document.getElementById("itemCostPrice").value),
-    selling_price: parseFloat(document.getElementById("itemSellingPrice").value),
-    min_stock_alert: parseFloat(document.getElementById("itemMinAlert").value),
-    category: document.getElementById("itemCategory").value.trim()
-  };
-
-  try {
-    const res = await fetch(`/api/inventory/add?role=${currentRole}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    if (data.success) {
-      closeModal("itemModal");
-      refreshInventory();
-      refreshDashboard();
-      refreshApprovalsAndAudit();
-    }
-  } catch (err) {
-    alert("Error saving inventory item.");
-  }
+      </div>
+      <button class="btn btn-danger btn-sm" onclick="deleteInventoryItem(${item.id})">🗑️</button>
+    </div>`;
+  }).join("");
 }
 
 async function deleteInventoryItem(id) {
-  const item = inventoryList.find(i => i.id === id);
-  const promptText = currentRole === "staff"
-    ? `Staff Role: Deleting '${item.name}' requires Owner Approval. Queue this deletion request?`
-    : `Are you sure you want to permanently delete '${item.name}' from inventory?`;
-
-  if (confirm(promptText)) {
-    try {
-      const res = await fetch(`/api/inventory/${id}?role=${currentRole}`, { method: "DELETE" });
-      const data = await res.json();
-      alert(data.message);
-      refreshInventory();
-      refreshDashboard();
-      refreshApprovalsAndAudit();
-    } catch (err) {
-      alert("Error deleting item.");
-    }
+  const res = await fetch(`/api/inventory/${id}?role=${currentRole}`, { method: "DELETE" });
+  const data = await res.json();
+  if (data.queued) {
+    alert(`🛡️ Staff Guardrail: ${data.message}`);
   }
+  refreshAllData();
 }
 
-// ==========================================
-// CSV IMPORT FLOW & ANOMALY PREVIEW
-// ==========================================
+async function previewCSV() {
+  const input = document.getElementById("csvFileInput");
+  if (!input.files.length) return alert("Please select a CSV file first.");
+  const fd = new FormData();
+  fd.append("file", input.files[0]);
+  const res = await fetch("/api/inventory/csv-preview", { method: "POST", body: fd });
+  const data = await res.json();
+  currentCsvPreview = data;
 
-let parsedCSVData = null;
-
-async function loadSampleWholesalerCSV() {
-  try {
-    const res = await fetch("/static/sample_inventory.csv");
-    let text = "";
-    if (res.ok) {
-      text = await res.text();
-    } else {
-      // Direct root fetch
-      const res2 = await fetch("/sample_inventory.csv");
-      text = await res2.text();
-    }
-    await processCSVContent(text, "sample_inventory.csv");
-  } catch (err) {
-    alert("Could not load sample CSV file. Please use 'Upload CSV File' button.");
-  }
-}
-
-function handleCSVUpload(event) {
-  const file = event.target.files[0];
-  if (!file) return;
-
-  const reader = new FileReader();
-  reader.onload = async (e) => {
-    await processCSVContent(e.target.result, file.name);
-  };
-  reader.readAsText(file);
-}
-
-async function processCSVContent(csvText, fileName) {
-  const blob = new Blob([csvText], { type: "text/csv" });
-  const formData = new FormData();
-  formData.append("file", blob, fileName);
-
-  try {
-    const res = await fetch("/api/inventory/csv-preview", {
-      method: "POST",
-      body: formData
-    });
-    parsedCSVData = await res.json();
-
-    if (parsedCSVData.error) {
-      alert(`CSV Error: ${parsedCSVData.error}`);
-      return;
-    }
-
-    renderCSVPreviewCard(parsedCSVData);
-  } catch (err) {
-    alert("Error analyzing CSV content.");
-  }
-}
-
-function renderCSVPreviewCard(data) {
-  const card = document.getElementById("csvPreviewCard");
-  if (!card) return;
-
-  let anomaliesHtml = "";
-  if (data.anomalies && data.anomalies.length > 0) {
-    anomaliesHtml = `
-      <div class="mb-3 p-3 rounded-xl bg-rose-950/40 border border-rose-800/60 text-xs">
-        <div class="font-bold text-rose-300 flex items-center gap-1.5 mb-1.5">
-          <i data-lucide="alert-triangle" class="w-4 h-4"></i>
-          ${data.anomalies.length} Pricing / Margin Anomalies Detected for Owner Review:
-        </div>
-        <ul class="space-y-1 list-disc list-inside text-rose-200/90 text-[11px]">
-          ${data.anomalies.map(a => `<li><strong>${escapeHtml(a.item)}</strong> (Row ${a.row}): ${escapeHtml(a.description)}</li>`).join("")}
-        </ul>
-      </div>
-    `;
-  }
-
-  card.innerHTML = `
-    <div class="bg-slate-900/90 p-4 rounded-xl border border-slate-700">
-      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <div>
-          <h5 class="font-bold text-white text-sm">Wholesaler CSV Preview & Approval Card</h5>
-          <p class="text-xs text-slate-400">Total items: ${data.total_rows_parsed} • Estimated Batch Valuation: ₹${data.estimated_inventory_valuation.toLocaleString('en-IN')}</p>
-        </div>
-        <div class="flex items-center gap-2">
-          <button onclick="dismissCSVPreview()" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold">
-            Cancel
-          </button>
-          <button onclick="confirmMergeCSV()" class="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 shadow-md">
-            <i data-lucide="check-check" class="w-4 h-4"></i>
-            <span>Confirm & Merge into Stock</span>
-          </button>
-        </div>
-      </div>
-
-      ${anomaliesHtml}
-
-      <div class="overflow-x-auto max-h-48 border border-slate-800 rounded-lg">
-        <table class="w-full text-left text-[11px]">
-          <thead class="bg-slate-950 text-slate-400 sticky top-0 font-semibold">
-            <tr>
-              <th class="p-2">Item Name</th>
-              <th class="p-2">Qty</th>
-              <th class="p-2">Cost Price</th>
-              <th class="p-2">Selling Price</th>
-              <th class="p-2">Anomaly Flag</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-slate-800">
-            ${data.preview_items.slice(0, 15).map(item => `
-              <tr class="${item.has_anomaly ? 'bg-rose-950/20' : ''}">
-                <td class="p-2 font-medium text-white">${escapeHtml(item.name)}</td>
-                <td class="p-2">${item.quantity} ${escapeHtml(item.unit)}</td>
-                <td class="p-2 font-mono">₹${item.cost_price}</td>
-                <td class="p-2 font-mono font-bold text-emerald-400">₹${item.selling_price}</td>
-                <td class="p-2">
-                  ${item.has_anomaly 
-                    ? `<span class="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 text-[10px] font-bold">Review Needed</span>`
-                    : `<span class="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[10px]">OK</span>`
-                  }
-                </td>
-              </tr>
-            `).join("")}
-          </tbody>
-        </table>
+  const box = document.getElementById("csvPreviewContainer");
+  box.classList.remove("hidden");
+  box.innerHTML = `
+    <div class="alert-item ${data.anomalies_detected > 0 ? "alert-important" : "alert-info"}">
+      <div>
+        <strong>Preview: ${data.total_rows_parsed} rows parsed</strong> •
+        ${data.anomalies_detected} pricing/cost anomalies flagged.
       </div>
     </div>
+    <button class="btn btn-success btn-sm" onclick="approveCSV()">✓ Confirm & Merge Stock (Owner)</button>
   `;
-  card.classList.remove("hidden");
-  if (window.lucide) window.lucide.createIcons();
 }
 
-function dismissCSVPreview() {
-  const card = document.getElementById("csvPreviewCard");
-  if (card) card.classList.add("hidden");
-  parsedCSVData = null;
+async function approveCSV() {
+  if (currentRole === "staff") {
+    return alert("🛡️ Staff Guardrail: Only Owner can approve CSV stock merges.");
+  }
+  if (!currentCsvPreview) return;
+  const res = await fetch("/api/inventory/csv-confirm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ items: currentCsvPreview.preview_rows || currentCsvPreview.items || [], role: currentRole })
+  });
+  const data = await res.json();
+  alert(data.message || "CSV merged!");
+  document.getElementById("csvPreviewContainer").classList.add("hidden");
+  refreshAllData();
 }
 
-async function confirmMergeCSV() {
-  if (currentRole !== "owner") {
-    alert("Role Guardrail: Only Store Owner can approve wholesale inventory imports!");
+// ─── CUSTOMERS / KHATA / SIMULATED UPI ───────────────────────────────────────
+let cachedCustomers = [];
+
+async function loadCustomers() {
+  const res = await fetch("/api/customers");
+  cachedCustomers = await res.json();
+
+  // Render Frequent Khata Row on Home
+  const row = document.getElementById("frequentKhataRow");
+  row.innerHTML = cachedCustomers.map(c => {
+    const initials = c.name.split(" ").map(p => p[0]).join("").slice(0, 2).toUpperCase();
+    return `<div class="khata-avatar-chip" onclick="showSection('khata')">
+      <div class="avatar-circle ${c.is_overdue ? "overdue" : ""}">${initials}</div>
+      <div class="avatar-name">${escapeHtml(c.name.split(" ")[0])}</div>
+      <div class="avatar-balance ${c.is_overdue ? "overdue" : ""}">₹${Math.round(c.balance)}</div>
+    </div>`;
+  }).join("");
+
+  // Render Khata Section
+  const total = cachedCustomers.reduce((sum, c) => sum + (c.balance || 0), 0);
+  document.getElementById("khataTotalBalance").textContent = `₹${Math.round(total)}`;
+
+  const list = document.getElementById("customersListContainer");
+  list.innerHTML = cachedCustomers.map(c => `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px;">
+        <div>
+          <div style="font-size:15px;font-weight:700;">${escapeHtml(c.name)}</div>
+          <div style="font-size:11px;color:var(--text-secondary);">Limit: ₹${c.credit_limit} ${c.is_overdue ? '• <span class="badge badge-danger">OVERDUE</span>' : ""}</div>
+        </div>
+        <div style="font-size:18px;font-weight:800;color:${c.balance > 0 ? "var(--danger)" : "var(--success)"};">₹${Math.round(c.balance)}</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-success btn-sm" onclick="recordCustomerPayment(${c.id}, '${escapeHtml(c.name)}')">💵 Record Payment</button>
+        <button class="btn btn-outline btn-sm" onclick="simulateUPI(${c.id}, ${Math.max(100, c.balance || 100)})">📲 Simulated UPI Check</button>
+        <button class="btn btn-outline btn-sm" onclick="editCreditLimit(${c.id}, ${c.credit_limit})">✏️ Limit</button>
+      </div>
+    </div>
+  `).join("");
+}
+
+async function recordCustomerPayment(id, name) {
+  const amt = prompt(`Enter payment received from ${name} (₹):`, "200");
+  if (!amt || isNaN(amt)) return;
+  const res = await fetch(`/api/customers/${id}/record-payment?role=${currentRole}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ amount: parseFloat(amt), mode: "Cash" })
+  });
+  const data = await res.json();
+  alert(data.message);
+  refreshAllData();
+}
+
+async function simulateUPI(customerId, amount) {
+  if (!isOnline) {
+    return alert("📶 Offline Mode: Live UPI verification is disabled while offline.");
+  }
+  const res = await fetch("/api/upi/simulate-check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ customer_id: customerId, amount })
+  });
+  const d = await res.json();
+  alert(`⚠️ ${d.disclaimer}\n\nUTR: ${d.transaction_id}\nAmount: ₹${d.requested_amount}\nStatus: ${d.status}`);
+}
+
+async function editCreditLimit(id, current) {
+  const val = prompt("New credit limit (₹):", current);
+  if (!val || isNaN(val)) return;
+  const res = await fetch(`/api/customers/${id}/credit-limit?role=${currentRole}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ credit_limit: parseFloat(val) })
+  });
+  const data = await res.json();
+  alert(data.message);
+  refreshAllData();
+}
+
+// ─── APPROVALS & AUDIT TRAIL ─────────────────────────────────────────────────
+async function loadApprovals() {
+  const res = await fetch("/api/approvals");
+  const items = await res.json();
+  const pending = items.filter(i => i.status === "pending");
+  document.getElementById("approvalQueueBadge").textContent = `${pending.length} Pending`;
+
+  const el = document.getElementById("approvalQueueList");
+  if (!items.length) {
+    el.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);">No items in approval queue.</div>`;
+    return;
+  }
+  el.innerHTML = items.map(item => `
+    <div class="list-item">
+      <div>
+        <div class="list-title">${escapeHtml(item.action_type)} <span class="badge ${item.status === "pending" ? "badge-warning" : "badge-success"}">${item.status}</span></div>
+        <div class="list-sub">${escapeHtml(item.note || "")}</div>
+      </div>
+      ${item.status === "pending" ? `<div style="display:flex;gap:4px;">
+        <button class="btn btn-success btn-sm" onclick="handleApproval(${item.id}, 'approve')">✓</button>
+        <button class="btn btn-danger btn-sm" onclick="handleApproval(${item.id}, 'reject')">✕</button>
+      </div>` : ""}
+    </div>
+  `).join("");
+}
+
+async function handleApproval(id, action) {
+  if (currentRole !== "owner") return alert("Only Owner can approve or reject queued actions.");
+  const res = await fetch(`/api/approvals/decide`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ approval_id: id, decision: action, role: currentRole })
+  });
+  const d = await res.json();
+  alert(d.message || "Updated");
+  refreshAllData();
+}
+
+async function loadAuditLogs() {
+  const res = await fetch("/api/audit-logs?limit=25");
+  const logs = await res.json();
+  const el = document.getElementById("auditLogList");
+  el.innerHTML = logs.map(l => `
+    <div class="list-item">
+      <div>
+        <div class="list-title">${escapeHtml(l.action)} • <span class="badge badge-primary">${l.role}</span></div>
+        <div class="list-sub">${escapeHtml(l.details || "")} • ${formatTime(l.timestamp)}</div>
+      </div>
+      <span class="badge badge-success">${l.status}</span>
+    </div>
+  `).join("");
+}
+
+// ─── VOICE OVERLAY & CONTINUOUS SPEECH RECOGNITION ───────────────────────────
+function openVoiceOverlay(autoStart = false) {
+  document.getElementById("voiceOverlay").classList.add("open");
+  if (autoStart && !isSessionActive) {
+    startListening();
+  }
+}
+
+function closeVoiceOverlay() {
+  document.getElementById("voiceOverlay").classList.remove("open");
+  stopListening();
+}
+
+function initWebSpeech() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return;
+
+  speechRecognition = new SR();
+  speechRecognition.continuous = true;     // Stay open continuously
+  speechRecognition.interimResults = true; // Stream interim words live
+  speechRecognition.maxAlternatives = 1;
+
+  speechRecognition.onresult = (event) => {
+    let interim = "";
+    let finalChunk = "";
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const transcript = event.results[i][0].transcript;
+      if (event.results[i].isFinal) {
+        finalChunk += transcript + " ";
+      } else {
+        interim += transcript;
+      }
+    }
+    updateLiveTranscript(finalChunk.trim(), interim.trim());
+    if (finalChunk.trim()) {
+      processVoiceUtterance(finalChunk.trim());
+    }
+  };
+
+  speechRecognition.onend = () => {
+    // Auto-restart loop unless user tapped Stop or TTS is currently speaking
+    if (isSessionActive && !isSpeakingTTS) {
+      setTimeout(() => {
+        if (isSessionActive && !isSpeakingTTS) {
+          try {
+            speechRecognition.lang = document.getElementById("voiceLanguageSelect").value;
+            speechRecognition.start();
+          } catch (e) {}
+        }
+      }, 250);
+    } else if (!isSessionActive) {
+      updateMicUI(false);
+    }
+  };
+
+  speechRecognition.onerror = (event) => {
+    if (["no-speech", "audio-capture", "network"].includes(event.error)) {
+      if (isSessionActive && !isSpeakingTTS) {
+        setTimeout(() => {
+          if (isSessionActive && !isSpeakingTTS) {
+            try { speechRecognition.start(); } catch (e) {}
+          }
+        }, 400);
+      }
+    } else {
+      isSessionActive = false;
+      updateMicUI(false);
+    }
+  };
+}
+
+function toggleListening() {
+  if (isSessionActive) {
+    stopListening();
+  } else {
+    startListening();
+  }
+}
+
+function startListening() {
+  if (!speechRecognition) {
+    alert("Browser Web Speech API unavailable here. Use the 1-click chips or text input below!");
+    return;
+  }
+  isSessionActive = true;
+  const lang = document.getElementById("voiceLanguageSelect").value;
+  speechRecognition.lang = lang;
+  document.getElementById("liveLangTag").textContent = lang;
+  try { speechRecognition.start(); } catch (e) {}
+  startSessionTimer();
+  updateMicUI(true);
+}
+
+function stopListening() {
+  isSessionActive = false;
+  if (speechRecognition) {
+    try { speechRecognition.stop(); } catch (e) {}
+  }
+  stopSessionTimer();
+  document.getElementById("liveTranscriptBox").classList.add("hidden");
+  updateMicUI(false);
+}
+
+function updateMicUI(active) {
+  const btn = document.getElementById("mainMicBtn");
+  const fab = document.getElementById("mainMicFab");
+  const label = document.getElementById("micStatusLabel");
+  const wave = document.getElementById("voiceWaveform");
+  const timer = document.getElementById("recTimer");
+
+  btn.classList.toggle("active", active);
+  btn.textContent = active ? "⏹" : "🎙️";
+  fab.classList.toggle("listening", active);
+  label.textContent = active ? "Listening Continuously... Tap to Stop" : "Tap to Start Continuous Listening";
+  wave.classList.toggle("active", active);
+  timer.classList.toggle("hidden", !active);
+}
+
+function startSessionTimer() {
+  stopSessionTimer();
+  sessionSeconds = 0;
+  document.getElementById("recTimer").textContent = "00:00";
+  timerInterval = setInterval(() => {
+    sessionSeconds++;
+    const mins = String(Math.floor(sessionSeconds / 60)).padStart(2, "0");
+    const secs = String(sessionSeconds % 60).padStart(2, "0");
+    document.getElementById("recTimer").textContent = `${mins}:${secs}`;
+  }, 1000);
+}
+
+function stopSessionTimer() {
+  if (timerInterval) clearInterval(timerInterval);
+  timerInterval = null;
+}
+
+function updateLiveTranscript(finalTxt, interimTxt) {
+  const box = document.getElementById("liveTranscriptBox");
+  const finalEl = document.getElementById("finalTranscriptText");
+  const interimEl = document.getElementById("interimTranscriptText");
+  if (finalTxt) finalEl.textContent = finalTxt;
+  interimEl.textContent = interimTxt || (finalTxt ? "" : "Listening...");
+  box.classList.remove("hidden");
+}
+
+// ─── PROCESS UTTERANCE & RENDER 3-STAGE PROOF + CONFIRMATION CARD ────────────
+function sendSampleChip(text, lang) {
+  document.getElementById("voiceLanguageSelect").value = lang;
+  processVoiceUtterance(text);
+}
+
+function sendTextVoice() {
+  const input = document.getElementById("voiceTextInput");
+  const txt = input.value.trim();
+  if (!txt) return;
+  input.value = "";
+  processVoiceUtterance(txt);
+}
+
+async function processVoiceUtterance(text) {
+  appendUserBubble(text);
+
+  const lang = document.getElementById("voiceLanguageSelect").value;
+
+  // Offline Queue Support
+  if (!isOnline) {
+    offlineQueue.push({
+      id: Date.now(),
+      type: "sale",
+      text,
+      role: currentRole,
+      created_at: new Date().toISOString()
+    });
+    localStorage.setItem("kirana_offline_queue", JSON.stringify(offlineQueue));
+    updateOfflineUI();
+    appendAssistantCard({
+      intent: "offline_queued",
+      confidence: 1.0,
+      language: lang,
+      response_text: `📶 Saved offline ("Pending Sync"): "${text}". It will sync automatically when back online.`,
+      entities: {}
+    });
     return;
   }
 
-  if (!parsedCSVData || !parsedCSVData.preview_items) return;
-
   try {
-    const res = await fetch(`/api/inventory/csv-confirm?role=${currentRole}`, {
+    const res = await fetch("/api/voice/process", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items: parsedCSVData.preview_items })
+      body: JSON.stringify({
+        text,
+        language: lang,
+        pending_context: pendingContext,
+        role: currentRole
+      })
     });
     const data = await res.json();
-    if (data.success) {
-      alert(data.message);
-      dismissCSVPreview();
-      refreshInventory();
-      refreshDashboard();
-      refreshApprovalsAndAudit();
-    }
-  } catch (err) {
-    alert("Error merging CSV items.");
+    pendingContext = data.requires_clarification ? data.pending_context : null;
+
+    appendAssistantCard({ ...data, language: lang });
+    speakTTS(data.response_text, lang);
+    refreshAllData();
+  } catch (e) {
+    console.error("Voice process error", e);
   }
 }
 
-// ==========================================
-// CUSTOMER KHATA (UDHAAR) & SIMULATED UPI
-// ==========================================
-
-async function refreshCustomers() {
-  try {
-    const res = await fetch("/api/customers");
-    customerList = await res.json();
-    refreshCustomersTable();
-  } catch (err) {
-    console.error("Customers fetch error:", err);
-  }
+function appendUserBubble(text) {
+  const feed = document.getElementById("voiceFeedContainer");
+  const div = document.createElement("div");
+  div.className = "feed-msg";
+  div.innerHTML = `<div class="user-bubble">${escapeHtml(text)}</div>`;
+  feed.prepend(div);
 }
 
-function refreshCustomersTable() {
-  const tbody = document.getElementById("customersTableBody");
-  if (!tbody) return;
-  tbody.innerHTML = "";
+function appendAssistantCard(data) {
+  const feed = document.getElementById("voiceFeedContainer");
+  const div = document.createElement("div");
+  div.className = "feed-msg";
 
-  let totalBal = 0;
-  let overdueCount = 0;
+  const confPct = Math.round((data.confidence || 0.9) * 100);
+  const itemsSold = data.extra_data?.items_sold || [];
+  const totalAmt = data.extra_data?.total_amount;
 
-  customerList.forEach(cust => {
-    totalBal += cust.balance;
-    if (cust.is_overdue) overdueCount++;
+  let confirmHtml = "";
+  if (itemsSold.length > 0 && !data.requires_clarification) {
+    const rows = itemsSold.map(i => `
+      <div class="confirmation-item-row">
+        <span><strong>${escapeHtml(i.product.split("(")[0].trim())}</strong>: -${i.qty} ${i.unit} ${i.stock_after !== null ? `(${i.stock_after} left)` : ""}</span>
+        <span><strong>₹${Math.round(i.subtotal)}</strong></span>
+      </div>
+    `).join("");
 
-    const tr = document.createElement("tr");
-    tr.className = "hover:bg-slate-800/40 transition-colors";
-
-    tr.innerHTML = `
-      <td class="p-3">
-        <div class="font-bold text-white text-xs">${escapeHtml(cust.name)}</div>
-      </td>
-      <td class="p-3 text-slate-400 font-mono">${escapeHtml(cust.phone || '—')}</td>
-      <td class="p-3 font-black text-xs ${cust.balance > 0 ? (cust.is_overdue ? 'text-rose-400' : 'text-amber-400') : 'text-emerald-400'}">
-        ₹${cust.balance.toLocaleString('en-IN')}
-      </td>
-      <td class="p-3 text-slate-400 font-mono">₹${cust.credit_limit.toLocaleString('en-IN')}</td>
-      <td class="p-3">
-        ${cust.is_overdue 
-          ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-400 border border-rose-500/40 animate-pulse">Overdue (${cust.days_inactive}d)</span>`
-          : (cust.is_near_limit 
-              ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/40">Near Limit</span>`
-              : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">Healthy</span>`
-            )
-        }
-      </td>
-      <td class="p-3 text-slate-400 text-[11px]">
-        ${cust.last_transaction_at ? new Date(cust.last_transaction_at).toLocaleDateString() : 'Never'}
-      </td>
-      <td class="p-3 text-right">
-        <div class="flex items-center justify-end gap-1.5">
-          <button onclick="openPaymentModal(${cust.id})" class="px-2.5 py-1 rounded-lg bg-emerald-950/60 hover:bg-emerald-900 border border-emerald-600/50 text-emerald-300 font-semibold text-xs flex items-center gap-1">
-            <i data-lucide="check" class="w-3.5 h-3.5"></i>
-            <span>Pay</span>
-          </button>
-          <button onclick="openSimulatedUPIModal(${cust.id})" title="Simulate UPI Check" class="px-2.5 py-1 rounded-lg bg-sky-950/60 hover:bg-sky-900 border border-sky-600/50 text-sky-300 font-semibold text-xs flex items-center gap-1">
-            <i data-lucide="qr-code" class="w-3.5 h-3.5"></i>
-            <span>UPI</span>
-          </button>
-          <button onclick="editCustomerLimit(${cust.id})" title="Edit Limit" class="p-1 rounded-lg bg-slate-800 text-slate-400 hover:text-white">
-            <i data-lucide="sliders" class="w-3.5 h-3.5"></i>
-          </button>
+    confirmHtml = `
+      <div class="confirmation-card">
+        <div class="confirmation-title">
+          <span>✓ Recorded & Updated</span>
+          <span>Total: ₹${Math.round(totalAmt || 0)}</span>
         </div>
-      </td>
+        ${rows}
+      </div>
     `;
-    tbody.appendChild(tr);
+  }
+
+  // 3-Stage Proof
+  const entities = data.entities || {};
+  const entityBadges = [];
+  entityBadges.push(`<span class="badge badge-primary">Action: ${data.intent || "unknown"}</span>`);
+  if (entities.customer) entityBadges.push(`<span class="badge badge-primary">Customer: ${escapeHtml(entities.customer)}</span>`);
+  if (entities.product) entityBadges.push(`<span class="badge badge-primary">Item: ${escapeHtml(entities.product)}</span>`);
+  if (entities.quantity) entityBadges.push(`<span class="badge badge-primary">Qty: ${entities.quantity} ${entities.unit || ""}</span>`);
+  if (entities.amount || totalAmt) entityBadges.push(`<span class="badge badge-success">₹${Math.round(entities.amount || totalAmt)}</span>`);
+
+  let beforeAfter = "";
+  if (itemsSold.length > 0) {
+    beforeAfter = itemsSold
+      .filter(i => i.stock_before !== null)
+      .map(i => `${i.product.split("(")[0].trim()}: ${i.stock_before}→${i.stock_after} ${i.unit}`)
+      .join(" | ");
+  } else if (data.extra_data?.new_balance !== undefined) {
+    beforeAfter = `Khata Balance → ₹${Math.round(data.extra_data.new_balance)}`;
+  }
+
+  div.innerHTML = `
+    <div class="assistant-card">
+      <div style="font-size:13px;font-weight:600;color:var(--text-primary);">${escapeHtml(data.response_text)}</div>
+      ${confirmHtml}
+      <div class="proof-stages">
+        <div class="proof-row">
+          <span><strong>1.</strong> ${data.language || "en-IN"} · ${confPct}% Confidence</span>
+        </div>
+        <div class="proof-row">${entityBadges.join("")}</div>
+        ${beforeAfter ? `<div class="proof-row" style="justify-content:space-between;">
+          <span><strong>3.</strong> ${escapeHtml(beforeAfter)}</span>
+          <span class="time-saved-badge">⚡ 40s saved</span>
+        </div>` : ""}
+      </div>
+    </div>
+  `;
+  feed.prepend(div);
+}
+
+// ─── TTS READBACK WITH HANDS-FREE AUTO-RESUME ────────────────────────────────
+function speakTTS(text, lang) {
+  if (!("speechSynthesis" in window) || !text) return;
+  window.speechSynthesis.cancel();
+
+  isSpeakingTTS = true;
+  if (isSessionActive && speechRecognition) {
+    try { speechRecognition.stop(); } catch (e) {}
+  }
+
+  const stopBtn = document.getElementById("stopTtsBtn");
+  stopBtn.classList.remove("hidden");
+
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = lang || "en-IN";
+  utter.onend = () => {
+    isSpeakingTTS = false;
+    stopBtn.classList.add("hidden");
+    const autoResume = document.getElementById("handsFreeToggle")?.checked;
+    if (isSessionActive && autoResume && speechRecognition) {
+      setTimeout(() => {
+        if (isSessionActive && !isSpeakingTTS) {
+          try { speechRecognition.start(); } catch (e) {}
+        }
+      }, 350);
+    }
+  };
+  window.speechSynthesis.speak(utter);
+}
+
+function stopTTS() {
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  isSpeakingTTS = false;
+  document.getElementById("stopTtsBtn").classList.add("hidden");
+}
+
+// ─── MODALS (ADD ITEM, ADD CUSTOMER, SETTINGS) ───────────────────────────────
+function openModal(html) {
+  document.getElementById("modalContent").innerHTML = html;
+  document.getElementById("modalContainer").classList.remove("hidden");
+}
+
+function closeModal() {
+  document.getElementById("modalContainer").classList.add("hidden");
+}
+
+function openAddItemModal() {
+  openModal(`
+    <h3 style="margin-bottom:12px;">📦 Add Inventory Item</h3>
+    <div class="form-group"><label class="form-label">Product Name</label><input id="mProdName" class="input" placeholder="e.g. Nandini Curd 500ml" /></div>
+    <div class="form-group"><label class="form-label">Quantity & Unit</label>
+      <div style="display:flex;gap:8px;"><input id="mProdQty" type="number" class="input" value="10" /><input id="mProdUnit" class="input" value="packet" /></div>
+    </div>
+    <div class="form-group"><label class="form-label">Selling Price (₹)</label><input id="mProdPrice" type="number" class="input" value="30" /></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button class="btn btn-outline" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="submitNewItem()">Save Item</button>
+    </div>
+  `);
+}
+
+async function submitNewItem() {
+  const payload = {
+    name: document.getElementById("mProdName").value,
+    quantity: parseFloat(document.getElementById("mProdQty").value || 0),
+    unit: document.getElementById("mProdUnit").value || "pcs",
+    selling_price: parseFloat(document.getElementById("mProdPrice").value || 0),
+    category: "General"
+  };
+  await fetch(`/api/inventory/add?role=${currentRole}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
   });
-
-  const totalBalEl = document.getElementById("khataTotalOutstanding");
-  const overdueCountEl = document.getElementById("khataOverdueCount");
-  if (totalBalEl) totalBalEl.textContent = `₹${totalBal.toLocaleString('en-IN')}`;
-  if (overdueCountEl) overdueCountEl.textContent = `${overdueCount} Accounts`;
-
-  if (window.lucide) window.lucide.createIcons();
+  closeModal();
+  refreshAllData();
 }
 
 function openAddCustomerModal() {
-  document.getElementById("customerForm").reset();
-  openModal("customerModal");
-}
-
-async function submitCustomer(e) {
-  e.preventDefault();
-  const payload = {
-    name: document.getElementById("custName").value.trim(),
-    phone: document.getElementById("custPhone").value.trim(),
-    credit_limit: parseFloat(document.getElementById("custLimit").value) || 2000.0,
-    balance: 0.0
-  };
-
-  try {
-    const res = await fetch(`/api/customers?role=${currentRole}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    if (data.success) {
-      closeModal("customerModal");
-      refreshCustomers();
-      refreshDashboard();
-      refreshApprovalsAndAudit();
-    }
-  } catch (err) {
-    alert("Error registering customer.");
-  }
-}
-
-function openPaymentModal(custId) {
-  const cust = customerList.find(c => c.id === custId);
-  if (!cust) return;
-
-  document.getElementById("payCustId").value = cust.id;
-  document.getElementById("payCustName").textContent = cust.name;
-  document.getElementById("payCustBalance").textContent = cust.balance;
-  document.getElementById("payAmount").value = cust.balance > 0 ? cust.balance : 100;
-  openModal("paymentModal");
-}
-
-async function submitPayment(e) {
-  e.preventDefault();
-  const custId = document.getElementById("payCustId").value;
-  const amount = parseFloat(document.getElementById("payAmount").value);
-  const mode = document.getElementById("payMode").value;
-
-  try {
-    const res = await fetch(`/api/customers/${custId}/record-payment?role=${currentRole}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ amount, mode })
-    });
-    const data = await res.json();
-    if (data.success) {
-      closeModal("paymentModal");
-      refreshCustomers();
-      refreshDashboard();
-      refreshApprovalsAndAudit();
-      alert(data.message);
-    }
-  } catch (err) {
-    alert("Error recording repayment.");
-  }
-}
-
-async function editCustomerLimit(custId) {
-  const cust = customerList.find(c => c.id === custId);
-  if (!cust) return;
-
-  const newLimitStr = prompt(`Enter new credit limit for ${cust.name}:`, cust.credit_limit);
-  if (!newLimitStr) return;
-  const newLimit = parseFloat(newLimitStr);
-  if (isNaN(newLimit)) return;
-
-  try {
-    const res = await fetch(`/api/customers/${custId}/credit-limit?role=${currentRole}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ credit_limit: newLimit })
-    });
-    const data = await res.json();
-    alert(data.message);
-    refreshCustomers();
-    refreshApprovalsAndAudit();
-  } catch (err) {
-    alert("Error updating credit limit.");
-  }
-}
-
-async function openSimulatedUPIModal(custId) {
-  const cust = customerList.find(c => c.id === custId);
-  if (!cust) return;
-
-  if (!isOnline) {
-    alert("Offline Mode Simulator is active! Live UPI verification check is paused while offline.");
-    return;
-  }
-
-  const amt = cust.balance > 0 ? cust.balance : 250;
-  const content = document.getElementById("upiModalContent");
-
-  content.innerHTML = `
-    <div class="flex items-center justify-center p-6">
-      <div class="text-center">
-        <div class="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
-        <div class="font-bold text-white text-sm">Querying Simulated Bank Switch...</div>
-        <p class="text-slate-400 text-xs mt-1">Checking NPCI mock gateway for ${escapeHtml(cust.name)}</p>
-      </div>
+  openModal(`
+    <h3 style="margin-bottom:12px;">📒 New Khata Customer</h3>
+    <div class="form-group"><label class="form-label">Name</label><input id="mCustName" class="input" placeholder="e.g. Mahesh Rao" /></div>
+    <div class="form-group"><label class="form-label">Phone</label><input id="mCustPhone" class="input" placeholder="9876543210" /></div>
+    <div class="form-group"><label class="form-label">Credit Limit (₹)</label><input id="mCustLimit" type="number" class="input" value="2000" /></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button class="btn btn-outline" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="submitNewCustomer()">Add Customer</button>
     </div>
-  `;
-  openModal("upiModal");
-
-  try {
-    const res = await fetch("/api/upi/simulate-check", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ customer_id: cust.id, amount: amt })
-    });
-    const data = await res.json();
-
-    content.innerHTML = `
-      <div class="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/50 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="text-emerald-400 font-bold uppercase text-[10px] tracking-wider flex items-center gap-1">
-            <i data-lucide="check-circle" class="w-3.5 h-3.5"></i> ${data.status}
-          </span>
-          <span class="font-mono text-[10px] text-slate-400">${new Date().toLocaleTimeString()}</span>
-        </div>
-        
-        <div class="text-xl font-black text-white">₹${data.requested_amount.toFixed(2)}</div>
-        <div class="text-xs text-slate-300">Payer: <span class="font-semibold text-white">${escapeHtml(data.customer_name)}</span> (${escapeHtml(data.payer_vpa)})</div>
-        <div class="text-xs text-slate-300">Mock UTR / Ref: <span class="font-mono text-amber-300">${data.transaction_id}</span></div>
-      </div>
-
-      <div class="pt-2 flex justify-end gap-2">
-        <button onclick="closeModal('upiModal')" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs font-semibold">Close</button>
-        <button onclick="applySimulatedUPIAsPayment(${cust.id}, ${amt})" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1">
-          <i data-lucide="check" class="w-3.5 h-3.5"></i> Settle Udhaar with this UPI
-        </button>
-      </div>
-    `;
-    if (window.lucide) window.lucide.createIcons();
-  } catch (err) {
-    content.innerHTML = `<div class="p-4 text-center text-rose-400 text-xs">Simulated check failed.</div>`;
-  }
+  `);
 }
 
-async function applySimulatedUPIAsPayment(custId, amt) {
-  closeModal("upiModal");
-  try {
-    const res = await fetch(`/api/customers/${custId}/record-payment?role=${currentRole}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ amount: amt, mode: "Simulated UPI" })
-    });
-    const data = await res.json();
-    if (data.success) {
-      refreshCustomers();
-      refreshDashboard();
-      refreshApprovalsAndAudit();
-      alert(`Applied ₹${amt} UPI settlement for customer account.`);
-    }
-  } catch (err) {
-    alert("Error applying UPI settlement.");
-  }
-}
-
-// ==========================================
-// ROLE GUARDRAILS & OWNER APPROVAL QUEUE
-// ==========================================
-
-async function refreshApprovalsAndAudit() {
-  try {
-    // 1. Approvals Queue
-    const appRes = await fetch("/api/approvals");
-    const approvals = await appRes.json();
-    const appContainer = document.getElementById("approvalsQueueContainer");
-    const countPill = document.getElementById("queueCountPill");
-    const badgeCount = document.getElementById("approvalBadgeCount");
-
-    if (countPill) countPill.textContent = `${approvals.length} items`;
-    if (badgeCount) {
-      badgeCount.textContent = approvals.length;
-      if (approvals.length > 0) badgeCount.classList.remove("hidden");
-      else badgeCount.classList.add("hidden");
-    }
-
-    if (appContainer) {
-      appContainer.innerHTML = "";
-      if (approvals.length === 0) {
-        appContainer.innerHTML = `<div class="p-4 text-center text-slate-500 text-xs">No pending staff actions in approval queue. All clear!</div>`;
-      } else {
-        approvals.forEach(appr => {
-          const div = document.createElement("div");
-          div.className = "p-3.5 rounded-xl bg-slate-900 border border-amber-500/40 text-xs flex flex-wrap items-center justify-between gap-3 shadow-md";
-          div.innerHTML = `
-            <div class="flex-1">
-              <div class="flex items-center gap-2 mb-1">
-                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 uppercase">
-                  ${escapeHtml(appr.action_type)}
-                </span>
-                <span class="text-[10px] text-slate-400 font-mono">${new Date(appr.timestamp).toLocaleTimeString()}</span>
-                <span class="text-[10px] text-indigo-300 font-semibold">Initiated by: ${escapeHtml(appr.role)}</span>
-              </div>
-              <div class="font-bold text-white">${escapeHtml(appr.note || 'Action submitted for Owner review')}</div>
-            </div>
-
-            <div class="flex items-center gap-2">
-              ${currentRole === 'owner' ? `
-                <button onclick="decideApproval(${appr.id}, 'reject')" class="px-3 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900 border border-rose-800 text-rose-300 font-semibold text-xs">
-                  Reject
-                </button>
-                <button onclick="decideApproval(${appr.id}, 'approve')" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1 shadow-md">
-                  <i data-lucide="check" class="w-3.5 h-3.5"></i> Approve & Execute
-                </button>
-              ` : `
-                <span class="text-[11px] text-slate-500 italic">Owner decision required</span>
-              `}
-            </div>
-          `;
-          appContainer.appendChild(div);
-        });
-      }
-    }
-
-    // 2. Audit Trail
-    const auditRes = await fetch("/api/audit-logs");
-    const auditLogs = await auditRes.json();
-    const auditBody = document.getElementById("auditLogsTableBody");
-
-    if (auditBody) {
-      auditBody.innerHTML = "";
-      auditLogs.forEach(log => {
-        const tr = document.createElement("tr");
-        tr.className = "hover:bg-slate-800/40 transition-colors";
-        tr.innerHTML = `
-          <td class="p-2.5 font-mono text-slate-400 text-[11px]">${new Date(log.timestamp).toLocaleTimeString()}</td>
-          <td class="p-2.5 font-bold uppercase text-[10px] ${log.role === 'owner' ? 'text-amber-400' : 'text-indigo-400'}">${escapeHtml(log.role)}</td>
-          <td class="p-2.5 font-semibold text-white">${escapeHtml(log.action)}</td>
-          <td class="p-2.5 text-slate-400 font-mono text-[11px]">${escapeHtml(log.record_type)}</td>
-          <td class="p-2.5 text-slate-300">${escapeHtml(log.details)}</td>
-          <td class="p-2.5"><span class="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">${escapeHtml(log.status)}</span></td>
-        `;
-        auditBody.appendChild(tr);
-      });
-    }
-
-    if (window.lucide) window.lucide.createIcons();
-  } catch (err) {
-    console.error("Approvals refresh error:", err);
-  }
-}
-
-async function decideApproval(id, decision) {
-  if (currentRole !== "owner") {
-    alert("Only Owner can approve or reject queue requests.");
-    return;
-  }
-
-  try {
-    const res = await fetch(`/api/approvals/decide?role=${currentRole}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ approval_id: id, decision: decision, owner_notes: "Reviewed and decided by Owner" })
-    });
-    const data = await res.json();
-    if (data.success) {
-      refreshApprovalsAndAudit();
-      refreshDashboard();
-      refreshInventory();
-      refreshCustomers();
-    }
-  } catch (err) {
-    alert("Error updating approval.");
-  }
-}
-
-// ==========================================
-// SHOP SETUP & SETTINGS
-// ==========================================
-
-async function saveShopSettings(e) {
-  e.preventDefault();
+async function submitNewCustomer() {
   const payload = {
-    shop_name: document.getElementById("settingShopName").value.trim(),
-    owner_name: document.getElementById("settingOwnerName").value.trim(),
-    location: document.getElementById("settingLocation").value.trim(),
-    upi_vpa: document.getElementById("settingUpiVpa").value.trim(),
-    default_language: document.getElementById("settingDefaultLang").value
+    name: document.getElementById("mCustName").value,
+    phone: document.getElementById("mCustPhone").value,
+    credit_limit: parseFloat(document.getElementById("mCustLimit").value || 2000)
   };
-
-  try {
-    const res = await fetch("/api/settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    if (data.success) {
-      alert("Settings saved successfully.");
-      await fetchSystemStatus();
-      refreshApprovalsAndAudit();
-    }
-  } catch (err) {
-    alert("Error saving settings.");
-  }
+  await fetch(`/api/customers?role=${currentRole}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  closeModal();
+  refreshAllData();
 }
 
-// ==========================================
-// MODAL & UTILITY FUNCTIONS
-// ==========================================
-
-function openModal(id) {
-  const el = document.getElementById(id);
-  if (el) el.classList.remove("hidden");
-  if (window.lucide) window.lucide.createIcons();
+function openSettingsModal() {
+  openModal(`
+    <h3 style="margin-bottom:12px;">⚙️ Shop Setup</h3>
+    <div class="form-group"><label class="form-label">Shop Name</label><input id="mShopName" class="input" value="${escapeHtml(document.getElementById("headerShopName").textContent)}" /></div>
+    <div class="form-group"><label class="form-label">Location</label><input id="mShopLoc" class="input" value="${escapeHtml(document.getElementById("headerShopLocation").textContent)}" /></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button class="btn btn-outline" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveSettings()">Save Setup</button>
+    </div>
+  `);
 }
 
-function closeModal(id) {
-  const el = document.getElementById(id);
-  if (el) el.classList.add("hidden");
+async function saveSettings() {
+  if (currentRole !== "owner") return alert("Only Owner can update shop settings.");
+  await fetch("/api/settings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      shop_name: document.getElementById("mShopName").value,
+      location: document.getElementById("mShopLoc").value
+    })
+  });
+  closeModal();
+  loadSettings();
 }
 
+// ─── UTILS ───────────────────────────────────────────────────────────────────
 function escapeHtml(str) {
-  if (!str) return "";
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
+  return String(str || "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+}
+
+function formatTime(iso) {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  } catch { return ""; }
 }
