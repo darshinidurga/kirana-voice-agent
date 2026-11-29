@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>KiranaVoice — AI Kirana Business Co-Pilot</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
+</head>
+<body>
+<div class="app-wrapper">
+  <div class="app-container" id="kiranaApp">
+
+    <!-- ═══ TOP ULTRA-CLEAN CONTROLS STRIP ═══ -->
+    <header class="top-controls-bar">
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button class="control-pill" id="roleToggleBtn" onclick="toggleRole()" title="Toggle Role (Owner vs Staff)">
+          👤 Owner
+        </button>
+        <button class="control-pill" id="onlineToggleBtn" onclick="toggleOnline()" title="Toggle Online / Offline Simulator">
+          <span class="status-dot"></span>
+          <span id="onlineStatusText">Online</span>
+        </button>
+      </div>
+
+      <div style="display:flex;gap:6px;align-items:center;">
+        <span class="control-pill" style="cursor:default;" id="engineBadgePill">
+          ⚡ Zero-Key Engine
+        </span>
+        <button class="control-pill" onclick="resetDemo()" title="Restore Clean Seed Data">
+          ↺ Reset
+        </button>
+      </div>
+    </header>
+
+    <!-- ═══ WARM PERSONAL GREETING CARD ═══ -->
+    <div class="greeting-card" id="greetingCard">
+      <div class="greeting-salutation" id="greetingHeading">
+        Namaste, Ramesh! 👋
+      </div>
+      <div class="greeting-shop" id="greetingSubtext">
+        Ready for a great day at Sri Lakshmi Kirana
+      </div>
+
+      <!-- Clean 2-Pill Financial Summary Strip -->
+      <div class="summary-pills-strip">
+        <div class="summary-pill">
+          <div class="summary-pill-label">Today's Sales</div>
+          <div class="summary-pill-val" id="todaySalesVal">₹0</div>
+        </div>
+        <div class="summary-pill">
+          <div class="summary-pill-label">Est. Profit*</div>
+          <div class="summary-pill-val profit" id="estProfitVal">₹0</div>
+          <div class="summary-pill-note">*estimated from item cost data</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ COMPACT "NEEDS YOUR ATTENTION" PRIORITY ALERT STRIP ═══ -->
+    <div class="alerts-strip" id="alertsStrip">
+      <!-- 2 to 3 Priority Alert Cards loaded dynamically -->
+    </div>
+
+    <!-- ═══ TAB 1: VOICE FLOW (DEFAULT SCREEN) ═══ -->
+    <main id="tabVoiceFlow" class="section">
+      <!-- Big Central Mic Hero Card -->
+      <div class="mic-hero-card">
+        <div class="mic-top-bar">
+          <div class="mic-title-tag">
+            <span>🎙️</span> Voice Co-Pilot
+          </div>
+          <select id="voiceLangSelect" class="lang-select" onchange="changeVoiceLanguage()">
+            <option value="en-IN" selected>English (en-IN)</option>
+            <option value="kn-IN">ಕನ್ನಡ (kn-IN)</option>
+            <option value="hi-IN">हिन्दी (hi-IN)</option>
+            <option value="ta-IN">தமிழ் (ta-IN)</option>
+          </select>
+        </div>
+
+        <!-- Big Central Microphone Button -->
+        <button class="big-mic-button" id="mainMicBtn" onclick="toggleContinuousListening()" title="Tap to Speak / Stop">
+          🎙️
+        </button>
+
+        <div class="mic-status-text" id="micStatusText">
+          Tap to Speak
+        </div>
+
+        <div class="mic-timer-pill hidden" id="micTimerPill">
+          <div class="waveform-mini">
+            <span class="waveform-bar"></span>
+            <span class="waveform-bar"></span>
+            <span class="waveform-bar"></span>
+            <span class="waveform-bar"></span>
+          </div>
+          <span id="micTimer">00:00</span>
+        </div>
+      </div>
+
+      <!-- Real-Time "What I'm Hearing" Box -->
+      <div class="live-hearing-card hidden" id="liveHearingCard">
+        <div class="live-hearing-header">
+          <span>🔴 What I'm Hearing:</span>
+          <span id="liveLangLabel">en-IN</span>
+        </div>
+        <div class="live-hearing-body" id="liveHearingBody">
+          <span class="final" id="hearingFinal"></span>
+          <span class="interim" id="hearingInterim">Listening...</span>
+        </div>
+      </div>
+
+      <!-- Action Feed & Prominent Green Confirmation Card -->
+      <div class="action-feed" id="voiceActionFeed">
+        <!-- Live confirmation cards & assistant responses inserted here -->
+      </div>
+
+      <!-- 4 Compact 1-Click Test Chips -->
+      <div class="compact-chips-bar">
+        <div class="chips-title">⚡ 1-Click Test Commands:</div>
+        <div class="chips-row">
+          <button class="test-chip" onclick="runTestChip('Sold 2 packets of milk and 1 kg sugar', 'en-IN')">
+            🛒 2 milk & 1kg sugar
+          </button>
+          <button class="test-chip" onclick="runTestChip('ಹಾಲು ಎಷ್ಟು ಉಳಿದಿದೆ?', 'kn-IN')">
+            🥛 ಹಾಲು ಎಷ್ಟು ಉಳಿದಿದೆ?
+          </button>
+          <button class="test-chip" onclick="runTestChip('Ramesh ko 200 rupaye ka udhaar likho', 'hi-IN')">
+            📒 Ramesh ₹200 udhaar
+          </button>
+          <button class="test-chip" onclick="runTestChip('Ravi bought milk', 'en-IN')">
+            ❓ Ravi bought milk (Clarify)
+          </button>
+        </div>
+      </div>
+
+      <!-- Text Fallback Input Bar -->
+      <div class="text-fallback-bar">
+        <input type="text" id="voiceTextInput" class="text-fallback-input" placeholder="Type command if in noisy shop..." onkeydown="if(event.key==='Enter') sendTextFallback()" />
+        <button class="send-btn" onclick="sendTextFallback()" title="Send">➤</button>
+      </div>
+    </main>
+
+    <!-- ═══ TAB 2: RECORDS (STOCK & CREDIT) ═══ -->
+    <section id="tabRecords" class="section hidden">
+      <!-- Records Subsegment Switcher -->
+      <div class="segment-tabs-row">
+        <button class="segment-btn active" id="subtabStockBtn" onclick="switchRecordsSubtab('stock')">
+          📦 Inventory Stock (<span id="stockCountBadge">0</span>)
+        </button>
+        <button class="segment-btn" id="subtabKhataBtn" onclick="switchRecordsSubtab('khata')">
+          📒 Customer Khata (<span id="khataCountBadge">0</span>)
+        </button>
+      </div>
+
+      <!-- Subview: Inventory Stock -->
+      <div id="subviewStock">
+        <!-- CSV Import Card -->
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <div style="font-size:13px;font-weight:700;">📄 AI-Assisted CSV Import</div>
+            <a href="/sample_inventory.csv" download class="btn btn-outline" style="padding:4px 8px;font-size:10px;">Download Sample</a>
+          </div>
+          <p style="font-size:11px;color:var(--text-secondary);margin-bottom:10px;">
+            Auto-maps columns, detects cost/stock anomalies, and merges upon Owner approval.
+          </p>
+          <div style="display:flex;gap:6px;">
+            <input type="file" id="csvFileInput" accept=".csv" class="form-input" style="padding:5px 8px;font-size:11px;" />
+            <button class="btn btn-primary" onclick="uploadCsvPreview()">Preview</button>
+          </div>
+          <div id="csvPreviewBox" class="hidden" style="margin-top:10px;"></div>
+        </div>
+
+        <!-- Inventory List Card -->
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
+            <input type="text" id="inventorySearchInput" class="form-input" placeholder="Search products..." oninput="filterInventoryList()" style="font-size:11px;padding:7px 10px;" />
+            <button class="btn btn-primary" onclick="openAddProductModal()">+ Add</button>
+          </div>
+          <div id="inventoryItemsContainer"></div>
+        </div>
+      </div>
+
+      <!-- Subview: Customer Khata -->
+      <div id="subviewKhata" class="hidden">
+        <!-- Khata Total Summary -->
+        <div class="card" style="background:var(--surface-alt);border-color:var(--border);">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <div style="font-size:11px;color:var(--text-secondary);font-weight:600;">Total Outstanding Credit</div>
+              <div style="font-size:22px;font-weight:800;color:var(--primary);" id="totalKhataOutstanding">₹0</div>
+            </div>
+            <button class="btn btn-primary" onclick="openAddCustomerModal()">+ New Khata</button>
+          </div>
+        </div>
+
+        <!-- Khata Customer List -->
+        <div id="customersContainer"></div>
+      </div>
+    </section>
+
+    <!-- ═══ TAB 3: ACTIVITY & APPROVALS ═══ -->
+    <section id="tabActivity" class="section hidden">
+      <!-- Owner Approval Queue Card -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div style="font-size:13px;font-weight:700;">🛡️ Owner Approval Queue</div>
+          <span class="badge badge-warning" id="pendingApprovalsBadge">0 Pending</span>
+        </div>
+        <div id="approvalsListContainer"></div>
+      </div>
+
+      <!-- Chronological Activity & Audit Trail Card -->
+      <div class="card">
+        <div style="font-size:13px;font-weight:700;margin-bottom:10px;">📜 Chronological Audit Trail</div>
+        <div id="auditLogContainer"></div>
+      </div>
+
+      <!-- Shop Settings Card -->
+      <div class="card">
+        <div style="font-size:13px;font-weight:700;margin-bottom:10px;">⚙️ Shop Profile & Preferences</div>
+        <div class="form-group">
+          <label class="form-label">Shop Name</label>
+          <input type="text" id="settingsShopName" class="form-input" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Owner Name</label>
+          <input type="text" id="settingsOwnerName" class="form-input" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Location / Address</label>
+          <input type="text" id="settingsLocation" class="form-input" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Default Spoken Dialect</label>
+          <select id="settingsDefaultLang" class="form-select">
+            <option value="kn-IN">ಕನ್ನಡ (kn-IN)</option>
+            <option value="en-IN">English (en-IN)</option>
+            <option value="hi-IN">हिन्दी (hi-IN)</option>
+            <option value="ta-IN">தமிழ் (ta-IN)</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" style="width:100%;margin-top:4px;" onclick="saveShopSettings()">Save Settings</button>
+      </div>
+    </section>
+
+    <!-- ═══ 3 SPACIOUS BOTTOM TABS ═══ -->
+    <nav class="bottom-nav-3">
+      <button class="nav-tab-btn active" id="navTabVoice" onclick="switchMainTab('voice')">
+        <span class="tab-icon">🎙️</span>
+        <span>Voice Flow</span>
+      </button>
+      <button class="nav-tab-btn" id="navTabRecords" onclick="switchMainTab('records')">
+        <span class="tab-icon">📁</span>
+        <span>Records</span>
+      </button>
+      <button class="nav-tab-btn" id="navTabActivity" onclick="switchMainTab('activity')">
+        <span class="tab-icon">🛡️</span>
+        <span>Activity & Approvals</span>
+      </button>
+    </nav>
+
+    <!-- ═══ MODAL OVERLAY ═══ -->
+    <div id="modalOverlay" class="modal-overlay hidden" onclick="if(event.target===this) closeModal()">
+      <div class="modal-content" id="modalContent"></div>
+    </div>
+
+  </div>
+</div>
+
+<script src="/static/app.js?v=3"></script>
+</body>
+</html>

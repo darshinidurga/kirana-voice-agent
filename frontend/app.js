@@ -1,13 +1,18 @@
 // ═══════════════════════════════════════════════════════════════════════════════
-// KiranaVoice Frontend App — Paychain Fintech UI + Continuous Voice Co-Pilot
+// KiranaVoice
 // ═══════════════════════════════════════════════════════════════════════════════
 
 let currentRole = "owner"; // "owner" | "staff"
 let isOnline = true;
 let offlineQueue = JSON.parse(localStorage.getItem("kirana_offline_queue") || "[]");
 let pendingContext = null;
-let alertsExpanded = false;
 let currentCsvPreview = null;
+let cachedShopSettings = {
+  shop_name: "Sri Lakshmi Kirana",
+  owner_name: "Ramesh",
+  location: "8th Cross, Malleshwaram, Bengaluru",
+  default_language: "en-IN"
+};
 
 // Continuous Speech Recognition State
 let speechRecognition = null;
@@ -16,84 +21,181 @@ let isSpeakingTTS = false;
 let timerInterval = null;
 let sessionSeconds = 0;
 
+// Cached data
+let cachedInventory = [];
+let cachedCustomers = [];
+
 // ─── INITIALIZATION ──────────────────────────────────────────────────────────
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
   initWebSpeech();
-  loadSystemStatus();
-  loadSettings();
-  refreshAllData();
+  await loadShopSettings();
+  updateGreeting();
+  await refreshAllData();
   updateOfflineUI();
 });
 
 async function refreshAllData() {
   await Promise.all([
-    loadDashboard(),
+    loadDashboardSummary(),
     loadInventory(),
     loadCustomers(),
-    loadTransactions(),
     loadApprovals(),
     loadAuditLogs()
   ]);
 }
 
-async function loadSystemStatus() {
-  try {
-    const res = await fetch("/api/status");
-    const data = await res.json();
-    const modeText = data.engine?.mode || "Local Voice Engine (Zero-Key)";
-    document.getElementById("engineStatusText").textContent = modeText;
-    document.getElementById("voiceEngineSubtext").textContent = modeText;
-  } catch (e) {
-    console.error("Status error", e);
-  }
-}
-
-async function loadSettings() {
+// ─── SHOP SETTINGS & GREETING ────────────────────────────────────────────────
+async function loadShopSettings() {
   try {
     const res = await fetch("/api/settings");
     const s = await res.json();
-    if (s.shop_name) document.getElementById("headerShopName").textContent = s.shop_name;
-    if (s.location) document.getElementById("headerShopLocation").textContent = s.location;
+    if (s.shop_name) cachedShopSettings.shop_name = s.shop_name;
+    if (s.owner_name) cachedShopSettings.owner_name = s.owner_name;
+    if (s.location) cachedShopSettings.location = s.location;
     if (s.default_language) {
-      const sel = document.getElementById("voiceLanguageSelect");
+      cachedShopSettings.default_language = s.default_language;
+      const sel = document.getElementById("voiceLangSelect");
       if (sel) sel.value = s.default_language;
     }
-  } catch (e) {}
-}
 
-// ─── NAVIGATION ──────────────────────────────────────────────────────────────
-function showSection(name) {
-  const sections = ["home", "stock", "khata", "audit"];
-  sections.forEach(s => {
-    document.getElementById(`${s}Section`)?.classList.toggle("hidden", s !== name);
-    document.getElementById(`nav${s.charAt(0).toUpperCase() + s.slice(1)}`)?.classList.toggle("active", s === name);
-  });
-
-  const isHome = name === "home";
-  document.getElementById("heroSection").classList.toggle("hidden", !isHome);
-  document.getElementById("subpageHeader").classList.toggle("hidden", isHome);
-
-  const titles = {
-    stock: "Stock & CSV Import",
-    khata: "Customer Khata (Udhaar)",
-    audit: "Approvals & Audit Trail"
-  };
-  if (!isHome) {
-    document.getElementById("subpageTitle").textContent = titles[name] || "";
+    // Populate Settings form
+    document.getElementById("settingsShopName").value = cachedShopSettings.shop_name;
+    document.getElementById("settingsOwnerName").value = cachedShopSettings.owner_name;
+    document.getElementById("settingsLocation").value = cachedShopSettings.location;
+    document.getElementById("settingsDefaultLang").value = cachedShopSettings.default_language;
+  } catch (e) {
+    console.error("Settings load error", e);
   }
 }
 
-// ─── ROLE & ONLINE/OFFLINE TOGGLES ───────────────────────────────────────────
+function updateGreeting() {
+  const hour = new Date().getHours();
+  let timeSalutation = "Namaste";
+  if (hour >= 4 && hour < 12) timeSalutation = "Good morning";
+  else if (hour >= 12 && hour < 17) timeSalutation = "Good afternoon";
+  else if (hour >= 17) timeSalutation = "Good evening";
+
+  const owner = cachedShopSettings.owner_name || "Ramesh";
+  const shop = cachedShopSettings.shop_name || "Sri Lakshmi Kirana";
+
+  document.getElementById("greetingHeading").textContent = `Namaste, ${owner}! 👋`;
+  document.getElementById("greetingSubtext").textContent = `${timeSalutation}! Ready for a great day at ${shop}`;
+}
+
+async function saveShopSettings() {
+  if (currentRole !== "owner") {
+    return alert("🛡️ Staff Guardrail: Only the Owner can modify shop settings.");
+  }
+  const payload = {
+    shop_name: document.getElementById("settingsShopName").value.trim() || cachedShopSettings.shop_name,
+    owner_name: document.getElementById("settingsOwnerName").value.trim() || cachedShopSettings.owner_name,
+    location: document.getElementById("settingsLocation").value.trim() || cachedShopSettings.location,
+    default_language: document.getElementById("settingsDefaultLang").value
+  };
+
+  try {
+    const res = await fetch(`/api/settings?role=${currentRole}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (data.status === "ok" || data.success) {
+      cachedShopSettings = { ...cachedShopSettings, ...payload };
+      updateGreeting();
+      alert("✓ Shop profile updated successfully!");
+    }
+  } catch (e) {
+    console.error("Error saving settings", e);
+  }
+}
+
+// ─── DASHBOARD SUMMARY & ATTENTION ALERTS ───
+async function loadDashboardSummary() {
+  try {
+    const res = await fetch("/api/dashboard/summary");
+    const d = await res.json();
+
+    document.getElementById("todaySalesVal").textContent = `₹${Math.round(d.today_sales || 0)}`;
+    document.getElementById("estProfitVal").textContent = `₹${Math.round(d.estimated_gross_profit || 0)}`;
+
+    renderAttentionAlerts(d.smart_alerts || d.alerts || []);
+  } catch (e) {
+    console.error("Dashboard error", e);
+  }
+}
+
+function renderAttentionAlerts(alerts) {
+  const container = document.getElementById("alertsStrip");
+  if (!alerts || alerts.length === 0) {
+    container.innerHTML = `
+      <div class="alert-card success-all-clear">
+        <span class="alert-icon">✓</span>
+        <div class="alert-content">
+          <div class="alert-title">All Caught Up!</div>
+          <div class="alert-detail">Inventory levels and customer credit balances are healthy.</div>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  // Display top 2-3 most critical alerts
+  const topAlerts = alerts.slice(0, 3);
+  container.innerHTML = topAlerts.map(a => {
+    const isCritical = a.severity === "Critical" || (a.title && a.title.toLowerCase().includes("critical"));
+    const cls = isCritical ? "critical" : "important";
+    const icon = isCritical ? "🔴" : "🟠";
+    return `
+      <div class="alert-card ${cls}" onclick="handleAlertClick('${escapeHtml(a.title || "")}')" style="cursor:pointer;">
+        <span class="alert-icon">${icon}</span>
+        <div class="alert-content">
+          <div class="alert-title">${escapeHtml(a.title || "Attention Required")}</div>
+          <div class="alert-detail">${escapeHtml(a.detail || a.message || "")}</div>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function handleAlertClick(title) {
+  if (title.toLowerCase().includes("stock") || title.toLowerCase().includes("expiry")) {
+    switchMainTab("records");
+    switchRecordsSubtab("stock");
+  } else if (title.toLowerCase().includes("credit") || title.toLowerCase().includes("overdue") || title.toLowerCase().includes("limit")) {
+    switchMainTab("records");
+    switchRecordsSubtab("khata");
+  }
+}
+
+// ─── 3 SPACIOUS MAIN TABS NAVIGATION ───
+function switchMainTab(tabName) {
+  const tabs = ["voice", "records", "activity"];
+  tabs.forEach(t => {
+    const elId = t === "voice" ? "tabVoiceFlow" : t === "records" ? "tabRecords" : "tabActivity";
+    const btnId = t === "voice" ? "navTabVoice" : t === "records" ? "navTabRecords" : "navTabActivity";
+    document.getElementById(elId)?.classList.toggle("hidden", t !== tabName);
+    document.getElementById(btnId)?.classList.toggle("active", t === tabName);
+  });
+
+  // Scroll to top smoothly
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function switchRecordsSubtab(sub) {
+  document.getElementById("subviewStock").classList.toggle("hidden", sub !== "stock");
+  document.getElementById("subviewKhata").classList.toggle("hidden", sub !== "khata");
+
+  document.getElementById("subtabStockBtn").classList.toggle("active", sub === "stock");
+  document.getElementById("subtabKhataBtn").classList.toggle("active", sub === "khata");
+}
+
+// ─── ROLE & ONLINE / OFFLINE TOGGLE ───
 function toggleRole() {
   currentRole = currentRole === "owner" ? "staff" : "owner";
-  const label = currentRole === "owner" ? "👤 Owner" : "🧑‍💼 Staff";
-  ["roleToggleBtn", "subRoleBadge"].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.textContent = label;
-      el.classList.toggle("role-staff", currentRole === "staff");
-    }
-  });
+  const btn = document.getElementById("roleToggleBtn");
+  btn.textContent = currentRole === "owner" ? "👤 Owner" : "🧑‍💼 Staff";
+  btn.classList.toggle("role-staff", currentRole === "staff");
 }
 
 async function toggleOnline() {
@@ -107,13 +209,9 @@ async function toggleOnline() {
 function updateOfflineUI() {
   const btn = document.getElementById("onlineToggleBtn");
   const txt = document.getElementById("onlineStatusText");
-  const banner = document.getElementById("offlineSyncBanner");
-  const countEl = document.getElementById("offlineQueueCount");
 
   btn.classList.toggle("is-offline", !isOnline);
   txt.textContent = isOnline ? "Online" : "Offline";
-  banner.classList.toggle("hidden", isOnline && offlineQueue.length === 0);
-  countEl.textContent = `${offlineQueue.length} entr${offlineQueue.length === 1 ? "y" : "ies"} queued locally (Pending Sync)`;
 }
 
 async function syncOfflineQueue() {
@@ -125,326 +223,47 @@ async function syncOfflineQueue() {
       body: JSON.stringify({ entries: offlineQueue, role: currentRole })
     });
     const data = await res.json();
-    if (data.success) {
+    if (data.status === "ok" || data.success) {
       offlineQueue = [];
       localStorage.setItem("kirana_offline_queue", "[]");
       updateOfflineUI();
       refreshAllData();
-      alert(`✅ Synced ${data.synced_count || "all"} offline entries cleanly!`);
+      alert(`✓ Synced ${data.synced_count || data.synced || "all"} offline queue entries!`);
     }
   } catch (e) {
-    console.error("Sync failed", e);
+    console.error("Sync error", e);
   }
 }
 
 async function resetDemo() {
-  if (!confirm("Restore clean demo seed data?")) return;
-  const res = await fetch("/api/demo/reset", { method: "POST" });
-  const data = await res.json();
-  if (data.success) {
-    pendingContext = null;
-    document.getElementById("voiceFeedContainer").innerHTML = "";
-    refreshAllData();
-  }
-}
-
-// ─── DASHBOARD, ALERTS & TRANSACTIONS ────────────────────────────────────────
-async function loadDashboard() {
+  if (!confirm("Reset database to clean seed state?")) return;
   try {
-    const res = await fetch("/api/dashboard/summary");
-    const d = await res.json();
-    document.getElementById("heroTodaySales").textContent = `₹${Math.round(d.today_sales || 0)}`;
-    document.getElementById("heroEstProfit").textContent = `₹${Math.round(d.estimated_gross_profit || 0)}`;
-    document.getElementById("kpiLowStock").textContent = d.low_stock_count ?? 0;
-    document.getElementById("kpiOverdueCredit").textContent = `₹${Math.round(d.overdue_credit_total || 0)}`;
-    document.getElementById("kpiPendingApprovals").textContent = d.pending_approvals ?? 0;
-
-    const alerts = d.smart_alerts || [];
-    document.getElementById("alertsCountBadge").textContent = alerts.length;
-    const list = document.getElementById("smartAlertsList");
-    list.innerHTML = alerts.length
-      ? alerts.map(a => {
-          const cls = a.severity === "Critical" ? "alert-critical" : a.severity === "Important" ? "alert-important" : "alert-info";
-          return `<div class="alert-item ${cls}">
-            <span>${a.severity === "Critical" ? "🔴" : a.severity === "Important" ? "🟠" : "🔵"}</span>
-            <div><strong>${a.severity}: ${a.title}</strong><div>${a.detail || a.message || ""}</div></div>
-          </div>`;
-        }).join("")
-      : `<div style="font-size:12px;color:var(--text-secondary);">All clear — no active alerts.</div>`;
-  } catch (e) {
-    console.error("Dashboard load error", e);
-  }
-}
-
-function toggleAlertsExpand() {
-  alertsExpanded = !alertsExpanded;
-  document.getElementById("smartAlertsList").classList.toggle("hidden", !alertsExpanded);
-  document.getElementById("alertsToggleBtn").textContent = alertsExpanded ? "Hide" : "Show";
-}
-
-async function loadTransactions() {
-  try {
-    const res = await fetch("/api/transactions?limit=8");
-    const txs = await res.json();
-    const container = document.getElementById("recentTransactionsList");
-    if (!txs.length) {
-      container.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);">No transactions yet.</div>`;
-      return;
+    const res = await fetch("/api/demo/reset", { method: "POST" });
+    const data = await res.json();
+    if (data.status === "ok" || data.success) {
+      pendingContext = null;
+      document.getElementById("voiceActionFeed").innerHTML = "";
+      refreshAllData();
     }
-    container.innerHTML = txs.map(t => {
-      const iconCls = t.type === "sale" ? "sale" : t.type.includes("credit") ? "credit" : "expense";
-      const icon = t.type === "sale" ? "🛒" : t.type.includes("credit") ? "📒" : "💸";
-      return `<div class="list-item">
-        <div class="list-item-left">
-          <div class="list-icon ${iconCls}">${icon}</div>
-          <div>
-            <div class="list-title">${escapeHtml(t.details || t.type)}</div>
-            <div class="list-sub">${t.role.toUpperCase()} • ${formatTime(t.timestamp)}</div>
-          </div>
-        </div>
-        <div class="list-amount">₹${Math.round(t.amount)}</div>
-      </div>`;
-    }).join("");
-  } catch (e) {}
-}
-
-// ─── INVENTORY & CSV ─────────────────────────────────────────────────────────
-let cachedInventory = [];
-
-async function loadInventory() {
-  const res = await fetch("/api/inventory");
-  cachedInventory = await res.json();
-  renderInventory();
-}
-
-function renderInventory() {
-  const q = (document.getElementById("inventorySearch")?.value || "").toLowerCase();
-  const filtered = cachedInventory.filter(i => i.name.toLowerCase().includes(q) || (i.category || "").toLowerCase().includes(q));
-  const card = document.getElementById("inventoryListCard");
-  if (!filtered.length) {
-    card.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);">No matching items.</div>`;
-    return;
-  }
-  card.innerHTML = filtered.map(item => {
-    const isLow = item.quantity <= item.min_stock_alert;
-    return `<div class="list-item">
-      <div style="min-width:0;">
-        <div class="list-title">${escapeHtml(item.name)}</div>
-        <div class="list-sub">
-          ₹${item.selling_price}/${item.unit} •
-          <span class="badge ${isLow ? "badge-danger" : "badge-success"}">${item.quantity} ${item.unit} ${isLow ? "LOW" : "OK"}</span>
-        </div>
-      </div>
-      <button class="btn btn-danger btn-sm" onclick="deleteInventoryItem(${item.id})">🗑️</button>
-    </div>`;
-  }).join("");
-}
-
-async function deleteInventoryItem(id) {
-  const res = await fetch(`/api/inventory/${id}?role=${currentRole}`, { method: "DELETE" });
-  const data = await res.json();
-  if (data.queued) {
-    alert(`🛡️ Staff Guardrail: ${data.message}`);
-  }
-  refreshAllData();
-}
-
-async function previewCSV() {
-  const input = document.getElementById("csvFileInput");
-  if (!input.files.length) return alert("Please select a CSV file first.");
-  const fd = new FormData();
-  fd.append("file", input.files[0]);
-  const res = await fetch("/api/inventory/csv-preview", { method: "POST", body: fd });
-  const data = await res.json();
-  currentCsvPreview = data;
-
-  const box = document.getElementById("csvPreviewContainer");
-  box.classList.remove("hidden");
-  box.innerHTML = `
-    <div class="alert-item ${data.anomalies_detected > 0 ? "alert-important" : "alert-info"}">
-      <div>
-        <strong>Preview: ${data.total_rows_parsed} rows parsed</strong> •
-        ${data.anomalies_detected} pricing/cost anomalies flagged.
-      </div>
-    </div>
-    <button class="btn btn-success btn-sm" onclick="approveCSV()">✓ Confirm & Merge Stock (Owner)</button>
-  `;
-}
-
-async function approveCSV() {
-  if (currentRole === "staff") {
-    return alert("🛡️ Staff Guardrail: Only Owner can approve CSV stock merges.");
-  }
-  if (!currentCsvPreview) return;
-  const res = await fetch("/api/inventory/csv-confirm", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ items: currentCsvPreview.preview_rows || currentCsvPreview.items || [], role: currentRole })
-  });
-  const data = await res.json();
-  alert(data.message || "CSV merged!");
-  document.getElementById("csvPreviewContainer").classList.add("hidden");
-  refreshAllData();
-}
-
-// ─── CUSTOMERS / KHATA / SIMULATED UPI ───────────────────────────────────────
-let cachedCustomers = [];
-
-async function loadCustomers() {
-  const res = await fetch("/api/customers");
-  cachedCustomers = await res.json();
-
-  // Render Frequent Khata Row on Home
-  const row = document.getElementById("frequentKhataRow");
-  row.innerHTML = cachedCustomers.map(c => {
-    const initials = c.name.split(" ").map(p => p[0]).join("").slice(0, 2).toUpperCase();
-    return `<div class="khata-avatar-chip" onclick="showSection('khata')">
-      <div class="avatar-circle ${c.is_overdue ? "overdue" : ""}">${initials}</div>
-      <div class="avatar-name">${escapeHtml(c.name.split(" ")[0])}</div>
-      <div class="avatar-balance ${c.is_overdue ? "overdue" : ""}">₹${Math.round(c.balance)}</div>
-    </div>`;
-  }).join("");
-
-  // Render Khata Section
-  const total = cachedCustomers.reduce((sum, c) => sum + (c.balance || 0), 0);
-  document.getElementById("khataTotalBalance").textContent = `₹${Math.round(total)}`;
-
-  const list = document.getElementById("customersListContainer");
-  list.innerHTML = cachedCustomers.map(c => `
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px;">
-        <div>
-          <div style="font-size:15px;font-weight:700;">${escapeHtml(c.name)}</div>
-          <div style="font-size:11px;color:var(--text-secondary);">Limit: ₹${c.credit_limit} ${c.is_overdue ? '• <span class="badge badge-danger">OVERDUE</span>' : ""}</div>
-        </div>
-        <div style="font-size:18px;font-weight:800;color:${c.balance > 0 ? "var(--danger)" : "var(--success)"};">₹${Math.round(c.balance)}</div>
-      </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">
-        <button class="btn btn-success btn-sm" onclick="recordCustomerPayment(${c.id}, '${escapeHtml(c.name)}')">💵 Record Payment</button>
-        <button class="btn btn-outline btn-sm" onclick="simulateUPI(${c.id}, ${Math.max(100, c.balance || 100)})">📲 Simulated UPI Check</button>
-        <button class="btn btn-outline btn-sm" onclick="editCreditLimit(${c.id}, ${c.credit_limit})">✏️ Limit</button>
-      </div>
-    </div>
-  `).join("");
-}
-
-async function recordCustomerPayment(id, name) {
-  const amt = prompt(`Enter payment received from ${name} (₹):`, "200");
-  if (!amt || isNaN(amt)) return;
-  const res = await fetch(`/api/customers/${id}/record-payment?role=${currentRole}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ amount: parseFloat(amt), mode: "Cash" })
-  });
-  const data = await res.json();
-  alert(data.message);
-  refreshAllData();
-}
-
-async function simulateUPI(customerId, amount) {
-  if (!isOnline) {
-    return alert("📶 Offline Mode: Live UPI verification is disabled while offline.");
-  }
-  const res = await fetch("/api/upi/simulate-check", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ customer_id: customerId, amount })
-  });
-  const d = await res.json();
-  alert(`⚠️ ${d.disclaimer}\n\nUTR: ${d.transaction_id}\nAmount: ₹${d.requested_amount}\nStatus: ${d.status}`);
-}
-
-async function editCreditLimit(id, current) {
-  const val = prompt("New credit limit (₹):", current);
-  if (!val || isNaN(val)) return;
-  const res = await fetch(`/api/customers/${id}/credit-limit?role=${currentRole}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ credit_limit: parseFloat(val) })
-  });
-  const data = await res.json();
-  alert(data.message);
-  refreshAllData();
-}
-
-// ─── APPROVALS & AUDIT TRAIL ─────────────────────────────────────────────────
-async function loadApprovals() {
-  const res = await fetch("/api/approvals");
-  const items = await res.json();
-  const pending = items.filter(i => i.status === "pending");
-  document.getElementById("approvalQueueBadge").textContent = `${pending.length} Pending`;
-
-  const el = document.getElementById("approvalQueueList");
-  if (!items.length) {
-    el.innerHTML = `<div style="font-size:12px;color:var(--text-secondary);">No items in approval queue.</div>`;
-    return;
-  }
-  el.innerHTML = items.map(item => `
-    <div class="list-item">
-      <div>
-        <div class="list-title">${escapeHtml(item.action_type)} <span class="badge ${item.status === "pending" ? "badge-warning" : "badge-success"}">${item.status}</span></div>
-        <div class="list-sub">${escapeHtml(item.note || "")}</div>
-      </div>
-      ${item.status === "pending" ? `<div style="display:flex;gap:4px;">
-        <button class="btn btn-success btn-sm" onclick="handleApproval(${item.id}, 'approve')">✓</button>
-        <button class="btn btn-danger btn-sm" onclick="handleApproval(${item.id}, 'reject')">✕</button>
-      </div>` : ""}
-    </div>
-  `).join("");
-}
-
-async function handleApproval(id, action) {
-  if (currentRole !== "owner") return alert("Only Owner can approve or reject queued actions.");
-  const res = await fetch(`/api/approvals/decide`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ approval_id: id, decision: action, role: currentRole })
-  });
-  const d = await res.json();
-  alert(d.message || "Updated");
-  refreshAllData();
-}
-
-async function loadAuditLogs() {
-  const res = await fetch("/api/audit-logs?limit=25");
-  const logs = await res.json();
-  const el = document.getElementById("auditLogList");
-  el.innerHTML = logs.map(l => `
-    <div class="list-item">
-      <div>
-        <div class="list-title">${escapeHtml(l.action)} • <span class="badge badge-primary">${l.role}</span></div>
-        <div class="list-sub">${escapeHtml(l.details || "")} • ${formatTime(l.timestamp)}</div>
-      </div>
-      <span class="badge badge-success">${l.status}</span>
-    </div>
-  `).join("");
-}
-
-// ─── VOICE OVERLAY & CONTINUOUS SPEECH RECOGNITION ───────────────────────────
-function openVoiceOverlay(autoStart = false) {
-  document.getElementById("voiceOverlay").classList.add("open");
-  if (autoStart && !isSessionActive) {
-    startListening();
+  } catch (e) {
+    console.error("Demo reset error", e);
   }
 }
 
-function closeVoiceOverlay() {
-  document.getElementById("voiceOverlay").classList.remove("open");
-  stopListening();
-}
-
+// ─── CONTINUOUS SPEECH RECOGNITION PIPELINE ───
 function initWebSpeech() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return;
 
   speechRecognition = new SR();
-  speechRecognition.continuous = true;     // Stay open continuously
-  speechRecognition.interimResults = true; // Stream interim words live
+  speechRecognition.continuous = true;
+  speechRecognition.interimResults = true;
   speechRecognition.maxAlternatives = 1;
 
   speechRecognition.onresult = (event) => {
     let interim = "";
     let finalChunk = "";
+
     for (let i = event.resultIndex; i < event.results.length; i++) {
       const transcript = event.results[i][0].transcript;
       if (event.results[i].isFinal) {
@@ -453,21 +272,23 @@ function initWebSpeech() {
         interim += transcript;
       }
     }
-    updateLiveTranscript(finalChunk.trim(), interim.trim());
+
+    updateHearingBox(finalChunk.trim(), interim.trim());
+
     if (finalChunk.trim()) {
-      processVoiceUtterance(finalChunk.trim());
+      processUtterance(finalChunk.trim());
     }
   };
 
   speechRecognition.onend = () => {
-    // Auto-restart loop unless user tapped Stop or TTS is currently speaking
+    // Auto-restart loop to keep mic listening continuously unless stopped explicitly or TTS speaking
     if (isSessionActive && !isSpeakingTTS) {
       setTimeout(() => {
         if (isSessionActive && !isSpeakingTTS) {
           try {
-            speechRecognition.lang = document.getElementById("voiceLanguageSelect").value;
+            speechRecognition.lang = document.getElementById("voiceLangSelect").value;
             speechRecognition.start();
-          } catch (e) {}
+          } catch (e) { }
         }
       }, 250);
     } else if (!isSessionActive) {
@@ -480,9 +301,9 @@ function initWebSpeech() {
       if (isSessionActive && !isSpeakingTTS) {
         setTimeout(() => {
           if (isSessionActive && !isSpeakingTTS) {
-            try { speechRecognition.start(); } catch (e) {}
+            try { speechRecognition.start(); } catch (e) { }
           }
-        }, 400);
+        }, 350);
       }
     } else {
       isSessionActive = false;
@@ -491,7 +312,15 @@ function initWebSpeech() {
   };
 }
 
-function toggleListening() {
+function changeVoiceLanguage() {
+  const lang = document.getElementById("voiceLangSelect").value;
+  document.getElementById("liveLangLabel").textContent = lang;
+  if (speechRecognition && isSessionActive) {
+    speechRecognition.lang = lang;
+  }
+}
+
+function toggleContinuousListening() {
   if (isSessionActive) {
     stopListening();
   } else {
@@ -501,106 +330,99 @@ function toggleListening() {
 
 function startListening() {
   if (!speechRecognition) {
-    alert("Browser Web Speech API unavailable here. Use the 1-click chips or text input below!");
+    alert("Speech recognition is not supported in this browser. Please use the test chips or text box!");
     return;
   }
   isSessionActive = true;
-  const lang = document.getElementById("voiceLanguageSelect").value;
+  const lang = document.getElementById("voiceLangSelect").value;
   speechRecognition.lang = lang;
-  document.getElementById("liveLangTag").textContent = lang;
-  try { speechRecognition.start(); } catch (e) {}
-  startSessionTimer();
+  document.getElementById("liveLangLabel").textContent = lang;
+
+  try { speechRecognition.start(); } catch (e) { }
+  startTimer();
   updateMicUI(true);
+  document.getElementById("liveHearingCard").classList.remove("hidden");
 }
 
 function stopListening() {
   isSessionActive = false;
   if (speechRecognition) {
-    try { speechRecognition.stop(); } catch (e) {}
+    try { speechRecognition.stop(); } catch (e) { }
   }
-  stopSessionTimer();
-  document.getElementById("liveTranscriptBox").classList.add("hidden");
+  stopTimer();
   updateMicUI(false);
+  document.getElementById("liveHearingCard").classList.add("hidden");
 }
 
 function updateMicUI(active) {
   const btn = document.getElementById("mainMicBtn");
-  const fab = document.getElementById("mainMicFab");
-  const label = document.getElementById("micStatusLabel");
-  const wave = document.getElementById("voiceWaveform");
-  const timer = document.getElementById("recTimer");
+  const txt = document.getElementById("micStatusText");
+  const timerPill = document.getElementById("micTimerPill");
 
-  btn.classList.toggle("active", active);
+  btn.classList.toggle("listening", active);
   btn.textContent = active ? "⏹" : "🎙️";
-  fab.classList.toggle("listening", active);
-  label.textContent = active ? "Listening Continuously... Tap to Stop" : "Tap to Start Continuous Listening";
-  wave.classList.toggle("active", active);
-  timer.classList.toggle("hidden", !active);
+  txt.textContent = active ? "Listening continuously... Tap to Stop" : "Tap to Speak";
+  timerPill.classList.toggle("hidden", !active);
 }
 
-function startSessionTimer() {
-  stopSessionTimer();
+function startTimer() {
+  stopTimer();
   sessionSeconds = 0;
-  document.getElementById("recTimer").textContent = "00:00";
+  document.getElementById("micTimer").textContent = "00:00";
   timerInterval = setInterval(() => {
     sessionSeconds++;
-    const mins = String(Math.floor(sessionSeconds / 60)).padStart(2, "0");
-    const secs = String(sessionSeconds % 60).padStart(2, "0");
-    document.getElementById("recTimer").textContent = `${mins}:${secs}`;
+    const m = String(Math.floor(sessionSeconds / 60)).padStart(2, "0");
+    const s = String(sessionSeconds % 60).padStart(2, "0");
+    document.getElementById("micTimer").textContent = `${m}:${s}`;
   }, 1000);
 }
 
-function stopSessionTimer() {
+function stopTimer() {
   if (timerInterval) clearInterval(timerInterval);
   timerInterval = null;
 }
 
-function updateLiveTranscript(finalTxt, interimTxt) {
-  const box = document.getElementById("liveTranscriptBox");
-  const finalEl = document.getElementById("finalTranscriptText");
-  const interimEl = document.getElementById("interimTranscriptText");
-  if (finalTxt) finalEl.textContent = finalTxt;
+function updateHearingBox(finalTxt, interimTxt) {
+  const card = document.getElementById("liveHearingCard");
+  const finalEl = document.getElementById("hearingFinal");
+  const interimEl = document.getElementById("hearingInterim");
+
+  card.classList.remove("hidden");
+  finalEl.textContent = finalTxt ? finalTxt + " " : "";
   interimEl.textContent = interimTxt || (finalTxt ? "" : "Listening...");
-  box.classList.remove("hidden");
 }
 
-// ─── PROCESS UTTERANCE & RENDER 3-STAGE PROOF + CONFIRMATION CARD ────────────
-function sendSampleChip(text, lang) {
-  document.getElementById("voiceLanguageSelect").value = lang;
-  processVoiceUtterance(text);
+// ─── PROCESS VOICE / TEXT UTTERANCE ───
+function runTestChip(text, lang) {
+  document.getElementById("voiceLangSelect").value = lang;
+  document.getElementById("liveLangLabel").textContent = lang;
+  processUtterance(text);
 }
 
-function sendTextVoice() {
+function sendTextFallback() {
   const input = document.getElementById("voiceTextInput");
-  const txt = input.value.trim();
-  if (!txt) return;
+  const text = input.value.trim();
+  if (!text) return;
   input.value = "";
-  processVoiceUtterance(txt);
+  processUtterance(text);
 }
 
-async function processVoiceUtterance(text) {
+async function processUtterance(text) {
   appendUserBubble(text);
+  const lang = document.getElementById("voiceLangSelect").value;
 
-  const lang = document.getElementById("voiceLanguageSelect").value;
-
-  // Offline Queue Support
+  // Offline Simulator handling
   if (!isOnline) {
     offlineQueue.push({
       id: Date.now(),
-      type: "sale",
+      type: "voice_query",
       text,
       role: currentRole,
       created_at: new Date().toISOString()
     });
     localStorage.setItem("kirana_offline_queue", JSON.stringify(offlineQueue));
     updateOfflineUI();
-    appendAssistantCard({
-      intent: "offline_queued",
-      confidence: 1.0,
-      language: lang,
-      response_text: `📶 Saved offline ("Pending Sync"): "${text}". It will sync automatically when back online.`,
-      entities: {}
-    });
+    appendClarificationCard(`📶 Offline Mode: Command queued locally ("Pending Sync"). It will sync automatically when back online.`);
     return;
   }
 
@@ -618,7 +440,7 @@ async function processVoiceUtterance(text) {
     const data = await res.json();
     pendingContext = data.requires_clarification ? data.pending_context : null;
 
-    appendAssistantCard({ ...data, language: lang });
+    renderAssistantResponse(data);
     speakTTS(data.response_text, lang);
     refreshAllData();
   } catch (e) {
@@ -627,103 +449,164 @@ async function processVoiceUtterance(text) {
 }
 
 function appendUserBubble(text) {
-  const feed = document.getElementById("voiceFeedContainer");
+  const feed = document.getElementById("voiceActionFeed");
   const div = document.createElement("div");
-  div.className = "feed-msg";
-  div.innerHTML = `<div class="user-bubble">${escapeHtml(text)}</div>`;
+  div.className = "user-bubble";
+  div.textContent = text;
   feed.prepend(div);
 }
 
-function appendAssistantCard(data) {
-  const feed = document.getElementById("voiceFeedContainer");
+function appendClarificationCard(question) {
+  const feed = document.getElementById("voiceActionFeed");
   const div = document.createElement("div");
-  div.className = "feed-msg";
-
-  const confPct = Math.round((data.confidence || 0.9) * 100);
-  const itemsSold = data.extra_data?.items_sold || [];
-  const totalAmt = data.extra_data?.total_amount;
-
-  let confirmHtml = "";
-  if (itemsSold.length > 0 && !data.requires_clarification) {
-    const rows = itemsSold.map(i => `
-      <div class="confirmation-item-row">
-        <span><strong>${escapeHtml(i.product.split("(")[0].trim())}</strong>: -${i.qty} ${i.unit} ${i.stock_after !== null ? `(${i.stock_after} left)` : ""}</span>
-        <span><strong>₹${Math.round(i.subtotal)}</strong></span>
-      </div>
-    `).join("");
-
-    confirmHtml = `
-      <div class="confirmation-card">
-        <div class="confirmation-title">
-          <span>✓ Recorded & Updated</span>
-          <span>Total: ₹${Math.round(totalAmt || 0)}</span>
-        </div>
-        ${rows}
-      </div>
-    `;
-  }
-
-  // 3-Stage Proof
-  const entities = data.entities || {};
-  const entityBadges = [];
-  entityBadges.push(`<span class="badge badge-primary">Action: ${data.intent || "unknown"}</span>`);
-  if (entities.customer) entityBadges.push(`<span class="badge badge-primary">Customer: ${escapeHtml(entities.customer)}</span>`);
-  if (entities.product) entityBadges.push(`<span class="badge badge-primary">Item: ${escapeHtml(entities.product)}</span>`);
-  if (entities.quantity) entityBadges.push(`<span class="badge badge-primary">Qty: ${entities.quantity} ${entities.unit || ""}</span>`);
-  if (entities.amount || totalAmt) entityBadges.push(`<span class="badge badge-success">₹${Math.round(entities.amount || totalAmt)}</span>`);
-
-  let beforeAfter = "";
-  if (itemsSold.length > 0) {
-    beforeAfter = itemsSold
-      .filter(i => i.stock_before !== null)
-      .map(i => `${i.product.split("(")[0].trim()}: ${i.stock_before}→${i.stock_after} ${i.unit}`)
-      .join(" | ");
-  } else if (data.extra_data?.new_balance !== undefined) {
-    beforeAfter = `Khata Balance → ₹${Math.round(data.extra_data.new_balance)}`;
-  }
-
+  div.className = "assistant-response-wrap";
   div.innerHTML = `
-    <div class="assistant-card">
-      <div style="font-size:13px;font-weight:600;color:var(--text-primary);">${escapeHtml(data.response_text)}</div>
-      ${confirmHtml}
-      <div class="proof-stages">
-        <div class="proof-row">
-          <span><strong>1.</strong> ${data.language || "en-IN"} · ${confPct}% Confidence</span>
-        </div>
-        <div class="proof-row">${entityBadges.join("")}</div>
-        ${beforeAfter ? `<div class="proof-row" style="justify-content:space-between;">
-          <span><strong>3.</strong> ${escapeHtml(beforeAfter)}</span>
-          <span class="time-saved-badge">⚡ 40s saved</span>
-        </div>` : ""}
-      </div>
+    <div class="clarification-card">
+      ❓ ${escapeHtml(question)}
     </div>
   `;
   feed.prepend(div);
 }
 
-// ─── TTS READBACK WITH HANDS-FREE AUTO-RESUME ────────────────────────────────
+function renderAssistantResponse(data) {
+  const feed = document.getElementById("voiceActionFeed");
+  const wrap = document.createElement("div");
+  wrap.className = "assistant-response-wrap";
+
+  // If requires clarification -> Never guess uncertain values!
+  if (data.requires_clarification) {
+    const q = data.clarification_question || data.response_text || "Please provide missing details.";
+    wrap.innerHTML = `
+      <div class="clarification-card">
+        ❓ ${escapeHtml(q)}
+      </div>
+    `;
+    feed.prepend(wrap);
+    return;
+  }
+
+  const extra = data.extra_data || data.data || {};
+  const itemsSold = extra.items_sold || [];
+  const itemsRestocked = extra.items_restocked || [];
+  const creditEntry = extra.credit_entry;
+  const paymentEntry = extra.payment_entry;
+
+  let confirmRowsHtml = "";
+  let confirmHeaderTitle = "✓ Recorded & Updated";
+
+  if (itemsSold.length > 0) {
+    confirmHeaderTitle = `✓ Recorded & Updated • Sale: ₹${Math.round(extra.total_amount || 0)}`;
+    confirmRowsHtml = itemsSold.map(i => {
+      const cleanName = i.product.split("(")[0].trim();
+      const leftNote = i.stock_after !== null && i.stock_after !== undefined ? `(${i.stock_after} left)` : "";
+      return `
+        <div class="confirmation-row">
+          <span><strong>${escapeHtml(cleanName)}</strong>: -${i.qty} ${i.unit} ${leftNote}</span>
+          <span><strong>₹${Math.round(i.subtotal)}</strong></span>
+        </div>
+      `;
+    }).join("");
+  } else if (itemsRestocked.length > 0) {
+    confirmHeaderTitle = "✓ Recorded & Updated • Stock Inward";
+    confirmRowsHtml = itemsRestocked.map(i => {
+      const cleanName = i.product.split("(")[0].trim();
+      return `
+        <div class="confirmation-row">
+          <span><strong>${escapeHtml(cleanName)}</strong>: +${i.qty} ${i.unit} (${i.stock_after} in stock)</span>
+          <span>✓ Restocked</span>
+        </div>
+      `;
+    }).join("");
+  } else if (creditEntry) {
+    confirmHeaderTitle = `✓ Recorded & Updated • Khata Entry`;
+    confirmRowsHtml = `
+      <div class="confirmation-row">
+        <span><strong>${escapeHtml(creditEntry.customer)}</strong>: +₹${Math.round(creditEntry.amount)} Udhaar</span>
+        <span>Balance: ₹${Math.round(creditEntry.balance_after)}</span>
+      </div>
+    `;
+  } else if (paymentEntry) {
+    confirmHeaderTitle = `✓ Recorded & Updated • Repayment`;
+    confirmRowsHtml = `
+      <div class="confirmation-row">
+        <span><strong>${escapeHtml(paymentEntry.customer)}</strong>: -₹${Math.round(paymentEntry.amount)} Paid</span>
+        <span>Balance: ₹${Math.round(paymentEntry.balance_after)}</span>
+      </div>
+    `;
+  }
+
+  // 3-Stage Proof
+  const confPct = Math.round((data.confidence || 0.95) * 100);
+  const entities = data.entities || {};
+  const entityBadges = [];
+  entityBadges.push(`<span class="badge badge-primary">Action: ${data.intent || "record"}</span>`);
+  if (entities.product) entityBadges.push(`<span class="badge badge-primary">Item: ${escapeHtml(entities.product.split("(")[0].trim())}</span>`);
+  if (entities.customer) entityBadges.push(`<span class="badge badge-primary">Customer: ${escapeHtml(entities.customer)}</span>`);
+  if (entities.quantity) entityBadges.push(`<span class="badge badge-primary">Qty: ${entities.quantity} ${entities.unit || ""}</span>`);
+  if (entities.amount || extra.total_amount) entityBadges.push(`<span class="badge badge-success">₹${Math.round(entities.amount || extra.total_amount)}</span>`);
+
+  let stage3Change = "";
+  if (itemsSold.length > 0) {
+    stage3Change = itemsSold.map(i => `${i.product.split("(")[0].trim()}: ${i.stock_before}→${i.stock_after}`).join(" | ");
+  } else if (itemsRestocked.length > 0) {
+    stage3Change = itemsRestocked.map(i => `${i.product.split("(")[0].trim()}: ${i.stock_before}→${i.stock_after}`).join(" | ");
+  } else if (creditEntry) {
+    stage3Change = `${creditEntry.customer}: ₹${creditEntry.balance_before}→₹${creditEntry.balance_after}`;
+  } else if (extra.new_balance !== undefined) {
+    stage3Change = `Balance: ₹${Math.round(extra.new_balance)}`;
+  }
+
+  wrap.innerHTML = `
+    ${confirmRowsHtml ? `
+      <div class="confirmation-card">
+        <div class="confirmation-head">
+          <span>${confirmHeaderTitle}</span>
+        </div>
+        ${confirmRowsHtml}
+      </div>
+    ` : ""}
+
+    <div class="proof-details">
+      <div style="font-size:12px;font-weight:700;color:var(--text-primary);margin-bottom:2px;">
+        ${escapeHtml(data.response_text)}
+      </div>
+      <div><strong>1. Language:</strong> ${data.language || "en-IN"} · ${confPct}% Confidence</div>
+      <div class="proof-badges-row">
+        <strong>2. Entities:</strong> ${entityBadges.join("")}
+      </div>
+      ${stage3Change ? `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:2px;">
+          <span><strong>3. Ledger Update:</strong> ${escapeHtml(stage3Change)}</span>
+          <span class="badge badge-warning">⚡ 40s saved</span>
+        </div>
+      ` : ""}
+    </div>
+  `;
+
+  feed.prepend(wrap);
+}
+
+// ─── SPOKEN TTS READ-BACK WITH AUTO-RESUME ───
 function speakTTS(text, lang) {
   if (!("speechSynthesis" in window) || !text) return;
   window.speechSynthesis.cancel();
 
   isSpeakingTTS = true;
   if (isSessionActive && speechRecognition) {
-    try { speechRecognition.stop(); } catch (e) {}
+    try { speechRecognition.stop(); } catch (e) { }
   }
-
-  const stopBtn = document.getElementById("stopTtsBtn");
-  stopBtn.classList.remove("hidden");
 
   const utter = new SpeechSynthesisUtterance(text);
   utter.lang = lang || "en-IN";
   utter.onend = () => {
     isSpeakingTTS = false;
-    stopBtn.classList.add("hidden");
-    const autoResume = document.getElementById("handsFreeToggle")?.checked;
-    if (isSessionActive && autoResume && speechRecognition) {
+    if (isSessionActive && speechRecognition) {
       setTimeout(() => {
         if (isSessionActive && !isSpeakingTTS) {
-          try { speechRecognition.start(); } catch (e) {}
+          try {
+            speechRecognition.lang = document.getElementById("voiceLangSelect").value;
+            speechRecognition.start();
+          } catch (e) { }
         }
       }, 350);
     }
@@ -731,45 +614,336 @@ function speakTTS(text, lang) {
   window.speechSynthesis.speak(utter);
 }
 
-function stopTTS() {
-  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-  isSpeakingTTS = false;
-  document.getElementById("stopTtsBtn").classList.add("hidden");
+// ─── INVENTORY & CSV PREVIEW ───
+async function loadInventory() {
+  try {
+    const res = await fetch("/api/inventory");
+    cachedInventory = await res.json();
+    document.getElementById("stockCountBadge").textContent = cachedInventory.length;
+    renderInventoryList(cachedInventory);
+  } catch (e) { }
 }
 
-// ─── MODALS (ADD ITEM, ADD CUSTOMER, SETTINGS) ───────────────────────────────
+function filterInventoryList() {
+  const q = (document.getElementById("inventorySearchInput").value || "").toLowerCase();
+  const filtered = cachedInventory.filter(i =>
+    i.name.toLowerCase().includes(q) ||
+    (i.category || "").toLowerCase().includes(q)
+  );
+  renderInventoryList(filtered);
+}
+
+function renderInventoryList(items) {
+  const container = document.getElementById("inventoryItemsContainer");
+  if (!items || items.length === 0) {
+    container.innerHTML = `<div style="font-size:12px;color:var(--text-muted);padding:8px 0;">No matching inventory items.</div>`;
+    return;
+  }
+
+  container.innerHTML = items.map(item => {
+    const isLow = item.quantity <= item.min_stock_alert;
+    return `
+      <div class="list-item">
+        <div>
+          <div class="item-name">${escapeHtml(item.name)}</div>
+          <div class="item-sub">
+            ₹${item.selling_price}/${item.unit} •
+            <span class="badge ${isLow ? "badge-danger" : "badge-success"}">
+              ${item.quantity} ${item.unit} ${isLow ? "(LOW)" : "in stock"}
+            </span>
+          </div>
+        </div>
+        <button class="btn btn-danger" style="padding:4px 8px;font-size:11px;" onclick="deleteItem(${item.id})">
+          🗑️
+        </button>
+      </div>
+    `;
+  }).join("");
+}
+
+async function deleteItem(id) {
+  const res = await fetch(`/api/inventory/${id}?role=${currentRole}`, { method: "DELETE" });
+  const data = await res.json();
+  if (data.queued) {
+    alert(`🛡️ Staff Guardrail: Action queued for Owner Approval.`);
+  }
+  refreshAllData();
+}
+
+async function uploadCsvPreview() {
+  const input = document.getElementById("csvFileInput");
+  if (!input.files || input.files.length === 0) {
+    return alert("Please select a CSV file first.");
+  }
+
+  const fd = new FormData();
+  fd.append("file", input.files[0]);
+
+  try {
+    const res = await fetch("/api/inventory/csv-preview", { method: "POST", body: fd });
+    const data = await res.json();
+    currentCsvPreview = data;
+
+    const box = document.getElementById("csvPreviewBox");
+    box.classList.remove("hidden");
+    box.innerHTML = `
+      <div class="alert-card important" style="margin-bottom:8px;">
+        <span class="alert-icon">📄</span>
+        <div class="alert-content">
+          <div class="alert-title">Preview: ${data.total_rows_parsed} rows parsed</div>
+          <div class="alert-detail">${data.anomalies_detected} pricing or cost anomalies flagged.</div>
+        </div>
+      </div>
+      <button class="btn btn-success" style="width:100%;" onclick="confirmCsvImport()">
+        ✓ Owner Confirm & Merge Stock
+      </button>
+    `;
+  } catch (e) {
+    alert("Error reading CSV file.");
+  }
+}
+
+async function confirmCsvImport() {
+  if (currentRole === "staff") {
+    return alert("🛡️ Staff Guardrail: Only the Owner can approve CSV stock imports.");
+  }
+  if (!currentCsvPreview) return;
+
+  try {
+    const res = await fetch("/api/inventory/csv-confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: currentCsvPreview.preview_rows || currentCsvPreview.items || [],
+        role: currentRole
+      })
+    });
+    const d = await res.json();
+    alert(d.message || "CSV merged successfully!");
+    document.getElementById("csvPreviewBox").classList.add("hidden");
+    refreshAllData();
+  } catch (e) {
+    alert("Error merging CSV.");
+  }
+}
+
+// ─── CUSTOMER KHATA & SIMULATED UPI ───
+async function loadCustomers() {
+  try {
+    const res = await fetch("/api/customers");
+    cachedCustomers = await res.json();
+    document.getElementById("khataCountBadge").textContent = cachedCustomers.length;
+
+    const total = cachedCustomers.reduce((acc, c) => acc + (c.balance || 0), 0);
+    document.getElementById("totalKhataOutstanding").textContent = `₹${Math.round(total)}`;
+
+    renderCustomersList(cachedCustomers);
+  } catch (e) { }
+}
+
+function renderCustomersList(customers) {
+  const container = document.getElementById("customersContainer");
+  if (!customers || customers.length === 0) {
+    container.innerHTML = `<div class="card"><div style="font-size:12px;color:var(--text-muted);">No credit accounts.</div></div>`;
+    return;
+  }
+
+  container.innerHTML = customers.map(c => `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px;">
+        <div>
+          <div style="font-size:14px;font-weight:700;">${escapeHtml(c.name)}</div>
+          <div style="font-size:11px;color:var(--text-secondary);">
+            Limit: ₹${c.credit_limit} ${c.is_overdue ? '• <span class="badge badge-danger">OVERDUE</span>' : ""}
+          </div>
+        </div>
+        <div style="font-size:17px;font-weight:800;color:${c.balance > 0 ? "var(--danger)" : "var(--success)"};">
+          ₹${Math.round(c.balance)}
+        </div>
+      </div>
+
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-success" style="padding:5px 9px;font-size:11px;" onclick="recordCustomerPayment(${c.id}, '${escapeHtml(c.name)}')">
+          💵 Record Payment
+        </button>
+        <button class="btn btn-outline" style="padding:5px 9px;font-size:11px;" onclick="simulateUpiCheck(${c.id}, ${Math.max(100, c.balance || 100)})">
+          📲 Verify UPI (Simulated)
+        </button>
+        <button class="btn btn-outline" style="padding:5px 9px;font-size:11px;" onclick="editCreditLimit(${c.id}, ${c.credit_limit})">
+          ✏️ Limit
+        </button>
+      </div>
+    </div>
+  `).join("");
+}
+
+async function recordCustomerPayment(id, name) {
+  const amt = prompt(`Enter repayment amount received from ${name} (₹):`, "200");
+  if (!amt || isNaN(amt)) return;
+  const res = await fetch(`/api/customers/${id}/record-payment?role=${currentRole}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ amount: parseFloat(amt), mode: "Cash" })
+  });
+  const data = await res.json();
+  alert(data.message);
+  refreshAllData();
+}
+
+async function simulateUpiCheck(customerId, amount) {
+  if (!isOnline) {
+    return alert("📶 Offline Mode: Live UPI verification disabled while offline.");
+  }
+  const res = await fetch("/api/upi/simulate-check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ customer_id: customerId, amount })
+  });
+  const d = await res.json();
+  openModal(`
+    <h3 style="font-size:15px;font-weight:800;margin-bottom:8px;color:var(--primary);">📲 Simulated UPI Payment Check</h3>
+    <div class="alert-card important" style="margin-bottom:12px;">
+      <span class="alert-icon">⚠️</span>
+      <div class="alert-content">
+        <div class="alert-title">${d.disclaimer}</div>
+      </div>
+    </div>
+    <div style="font-size:12px;line-height:1.6;color:var(--text-secondary);margin-bottom:14px;">
+      <div><strong>Status:</strong> ${d.status}</div>
+      <div><strong>Mock UTR:</strong> <code>${d.transaction_id}</code></div>
+      <div><strong>Customer:</strong> ${escapeHtml(d.customer_name)}</div>
+      <div><strong>Amount:</strong> ₹${d.requested_amount}</div>
+      <div><strong>Payer VPA:</strong> ${d.payer_vpa}</div>
+    </div>
+    <button class="btn btn-primary" style="width:100%;" onclick="closeModal()">Close</button>
+  `);
+}
+
+async function editCreditLimit(id, current) {
+  const val = prompt("Enter new credit limit (₹):", current);
+  if (!val || isNaN(val)) return;
+  const res = await fetch(`/api/customers/${id}/credit-limit?role=${currentRole}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ credit_limit: parseFloat(val) })
+  });
+  const data = await res.json();
+  alert(data.message);
+  refreshAllData();
+}
+
+// ─── APPROVALS & AUDIT LOG ───
+async function loadApprovals() {
+  try {
+    const res = await fetch("/api/approvals");
+    const items = await res.json();
+    const pending = items.filter(i => i.status === "pending");
+    document.getElementById("pendingApprovalsBadge").textContent = `${pending.length} Pending`;
+
+    const container = document.getElementById("approvalsListContainer");
+    if (!items || items.length === 0) {
+      container.innerHTML = `<div style="font-size:12px;color:var(--text-muted);">No pending approval requests.</div>`;
+      return;
+    }
+
+    container.innerHTML = items.map(item => `
+      <div class="list-item">
+        <div>
+          <div class="item-name">${escapeHtml(item.action_type)} <span class="badge ${item.status === "pending" ? "badge-warning" : "badge-success"}">${item.status}</span></div>
+          <div class="item-sub">${escapeHtml(item.note || "")}</div>
+        </div>
+        ${item.status === "pending" ? `
+          <div style="display:flex;gap:4px;">
+            <button class="btn btn-success" style="padding:4px 8px;" onclick="decideApproval(${item.id}, 'approve')">✓</button>
+            <button class="btn btn-danger" style="padding:4px 8px;" onclick="decideApproval(${item.id}, 'reject')">✕</button>
+          </div>
+        ` : ""}
+      </div>
+    `).join("");
+  } catch (e) { }
+}
+
+async function decideApproval(id, decision) {
+  if (currentRole !== "owner") {
+    return alert("🛡️ Only the Owner can approve or reject queued actions.");
+  }
+  const res = await fetch("/api/approvals/decide", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ approval_id: id, decision, role: currentRole })
+  });
+  const data = await res.json();
+  alert(data.message || "Approval processed.");
+  refreshAllData();
+}
+
+async function loadAuditLogs() {
+  try {
+    const res = await fetch("/api/audit-logs?limit=20");
+    const logs = await res.json();
+    const container = document.getElementById("auditLogContainer");
+    if (!logs || logs.length === 0) {
+      container.innerHTML = `<div style="font-size:12px;color:var(--text-muted);">No activity recorded.</div>`;
+      return;
+    }
+
+    container.innerHTML = logs.map(l => `
+      <div class="list-item">
+        <div>
+          <div class="item-name">${escapeHtml(l.action)} • <span class="badge badge-primary">${l.role}</span></div>
+          <div class="item-sub">${escapeHtml(l.details || "")} • ${formatTime(l.timestamp)}</div>
+        </div>
+        <span class="badge badge-success">${l.status}</span>
+      </div>
+    `).join("");
+  } catch (e) { }
+}
+
+// ─── MODALS ───
 function openModal(html) {
   document.getElementById("modalContent").innerHTML = html;
-  document.getElementById("modalContainer").classList.remove("hidden");
+  document.getElementById("modalOverlay").classList.remove("hidden");
 }
 
 function closeModal() {
-  document.getElementById("modalContainer").classList.add("hidden");
+  document.getElementById("modalOverlay").classList.add("hidden");
 }
 
-function openAddItemModal() {
+function openAddProductModal() {
   openModal(`
-    <h3 style="margin-bottom:12px;">📦 Add Inventory Item</h3>
-    <div class="form-group"><label class="form-label">Product Name</label><input id="mProdName" class="input" placeholder="e.g. Nandini Curd 500ml" /></div>
-    <div class="form-group"><label class="form-label">Quantity & Unit</label>
-      <div style="display:flex;gap:8px;"><input id="mProdQty" type="number" class="input" value="10" /><input id="mProdUnit" class="input" value="packet" /></div>
+    <h3 style="font-size:15px;font-weight:800;margin-bottom:12px;">📦 Add Inventory Product</h3>
+    <div class="form-group">
+      <label class="form-label">Product Name</label>
+      <input id="newProdName" class="form-input" placeholder="e.g. Nandini Curd 500ml" />
     </div>
-    <div class="form-group"><label class="form-label">Selling Price (₹)</label><input id="mProdPrice" type="number" class="input" value="30" /></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;">
+    <div class="form-group">
+      <label class="form-label">Quantity & Unit</label>
+      <div style="display:flex;gap:6px;">
+        <input id="newProdQty" type="number" class="form-input" value="10" />
+        <input id="newProdUnit" class="form-input" value="packet" />
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Selling Price (₹)</label>
+      <input id="newProdPrice" type="number" class="form-input" value="30" />
+    </div>
+    <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:16px;">
       <button class="btn btn-outline" onclick="closeModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="submitNewItem()">Save Item</button>
+      <button class="btn btn-primary" onclick="submitNewProduct()">Save Product</button>
     </div>
   `);
 }
 
-async function submitNewItem() {
+async function submitNewProduct() {
   const payload = {
-    name: document.getElementById("mProdName").value,
-    quantity: parseFloat(document.getElementById("mProdQty").value || 0),
-    unit: document.getElementById("mProdUnit").value || "pcs",
-    selling_price: parseFloat(document.getElementById("mProdPrice").value || 0),
+    name: document.getElementById("newProdName").value.trim(),
+    quantity: parseFloat(document.getElementById("newProdQty").value || 0),
+    unit: document.getElementById("newProdUnit").value.trim() || "pcs",
+    selling_price: parseFloat(document.getElementById("newProdPrice").value || 0),
     category: "General"
   };
+  if (!payload.name) return alert("Product name is required.");
+
   await fetch(`/api/inventory/add?role=${currentRole}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -781,23 +955,34 @@ async function submitNewItem() {
 
 function openAddCustomerModal() {
   openModal(`
-    <h3 style="margin-bottom:12px;">📒 New Khata Customer</h3>
-    <div class="form-group"><label class="form-label">Name</label><input id="mCustName" class="input" placeholder="e.g. Mahesh Rao" /></div>
-    <div class="form-group"><label class="form-label">Phone</label><input id="mCustPhone" class="input" placeholder="9876543210" /></div>
-    <div class="form-group"><label class="form-label">Credit Limit (₹)</label><input id="mCustLimit" type="number" class="input" value="2000" /></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;">
+    <h3 style="font-size:15px;font-weight:800;margin-bottom:12px;">📒 New Customer Khata</h3>
+    <div class="form-group">
+      <label class="form-label">Customer Name</label>
+      <input id="newCustName" class="form-input" placeholder="e.g. Anand Gowda" />
+    </div>
+    <div class="form-group">
+      <label class="form-label">Phone Number</label>
+      <input id="newCustPhone" class="form-input" placeholder="9876543210" />
+    </div>
+    <div class="form-group">
+      <label class="form-label">Credit Limit (₹)</label>
+      <input id="newCustLimit" type="number" class="form-input" value="2000" />
+    </div>
+    <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:16px;">
       <button class="btn btn-outline" onclick="closeModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="submitNewCustomer()">Add Customer</button>
+      <button class="btn btn-primary" onclick="submitNewCustomer()">Create Khata</button>
     </div>
   `);
 }
 
 async function submitNewCustomer() {
   const payload = {
-    name: document.getElementById("mCustName").value,
-    phone: document.getElementById("mCustPhone").value,
-    credit_limit: parseFloat(document.getElementById("mCustLimit").value || 2000)
+    name: document.getElementById("newCustName").value.trim(),
+    phone: document.getElementById("newCustPhone").value.trim(),
+    credit_limit: parseFloat(document.getElementById("newCustLimit").value || 2000)
   };
+  if (!payload.name) return alert("Customer name is required.");
+
   await fetch(`/api/customers?role=${currentRole}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -807,35 +992,11 @@ async function submitNewCustomer() {
   refreshAllData();
 }
 
-function openSettingsModal() {
-  openModal(`
-    <h3 style="margin-bottom:12px;">⚙️ Shop Setup</h3>
-    <div class="form-group"><label class="form-label">Shop Name</label><input id="mShopName" class="input" value="${escapeHtml(document.getElementById("headerShopName").textContent)}" /></div>
-    <div class="form-group"><label class="form-label">Location</label><input id="mShopLoc" class="input" value="${escapeHtml(document.getElementById("headerShopLocation").textContent)}" /></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;">
-      <button class="btn btn-outline" onclick="closeModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveSettings()">Save Setup</button>
-    </div>
-  `);
-}
-
-async function saveSettings() {
-  if (currentRole !== "owner") return alert("Only Owner can update shop settings.");
-  await fetch("/api/settings", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      shop_name: document.getElementById("mShopName").value,
-      location: document.getElementById("mShopLoc").value
-    })
-  });
-  closeModal();
-  loadSettings();
-}
-
-// ─── UTILS ───────────────────────────────────────────────────────────────────
+// ─── UTILITIES ───
 function escapeHtml(str) {
-  return String(str || "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+  return String(str || "").replace(/[&<>"']/g, m => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[m]));
 }
 
 function formatTime(iso) {

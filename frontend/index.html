@@ -2,312 +2,273 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>KiranaVoice — AI Kirana Co-Pilot</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>KiranaVoice — AI Kirana Business Co-Pilot</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=2" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
 </head>
 <body>
-<div class="app-bg">
-  <div class="app" id="kiranaApp">
+<div class="app-wrapper">
+  <div class="app-container" id="kiranaApp">
 
-    <!-- ═══ ROYAL BLUE HERO CARD (HOME) ═══ -->
-    <header class="hero-card" id="heroSection">
-      <div class="hero-top-row">
-        <div class="shop-brand">
-          <div class="shop-logo-badge">KV</div>
-          <div class="shop-title-wrap">
-            <div class="shop-name" id="headerShopName">Sri Lakshmi Venkateshwara Provisions</div>
-            <div class="shop-location" id="headerShopLocation">8th Cross, Malleshwaram, Bengaluru</div>
-          </div>
-        </div>
-        <button class="hero-icon-btn" onclick="openSettingsModal()" title="Shop Setup">⚙️</button>
-      </div>
-
-      <!-- Status & Control Pills -->
-      <div class="status-strip">
-        <span class="pill-btn" id="engineStatusPill">
-          <span class="dot"></span>
-          <span id="engineStatusText">Local Voice Engine (Zero-Key)</span>
-        </span>
-        <button class="pill-btn" id="roleToggleBtn" onclick="toggleRole()">👤 Owner</button>
-        <button class="pill-btn" id="onlineToggleBtn" onclick="toggleOnline()">
-          <span class="dot"></span>
+    <!-- ═══ TOP ULTRA-CLEAN CONTROLS STRIP ═══ -->
+    <header class="top-controls-bar">
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button class="control-pill" id="roleToggleBtn" onclick="toggleRole()" title="Toggle Role (Owner vs Staff)">
+          👤 Owner
+        </button>
+        <button class="control-pill" id="onlineToggleBtn" onclick="toggleOnline()" title="Toggle Online / Offline Simulator">
+          <span class="status-dot"></span>
           <span id="onlineStatusText">Online</span>
         </button>
-        <button class="pill-btn reset-btn" onclick="resetDemo()">↺ Reset Demo</button>
       </div>
 
-      <!-- Today's Sales & Est Gross Profit -->
-      <div class="hero-metrics-card">
-        <div class="hero-metrics-grid">
-          <div>
-            <div class="hero-metric-label">Today's Sales</div>
-            <div class="hero-metric-value" id="heroTodaySales">₹0</div>
-          </div>
-          <div>
-            <div class="hero-metric-label">Est. Gross Profit</div>
-            <div class="hero-metric-value" id="heroEstProfit">₹0</div>
-          </div>
-        </div>
-        <div class="hero-profit-note" id="heroProfitNote">
-          Estimated (avg 14.5% markup where cost price recorded)
-        </div>
-      </div>
-
-      <!-- 4 Quick-Action Tiles -->
-      <div class="quick-actions-grid">
-        <button class="quick-tile" onclick="openVoiceOverlay(true)">
-          <span class="quick-tile-icon">🎙️</span>
-          <span>Voice Flow</span>
-        </button>
-        <button class="quick-tile" onclick="openAddItemModal()">
-          <span class="quick-tile-icon">📦</span>
-          <span>Add Stock</span>
-        </button>
-        <button class="quick-tile" onclick="showSection('khata')">
-          <span class="quick-tile-icon">📒</span>
-          <span>Khata</span>
-        </button>
-        <button class="quick-tile" onclick="showSection('stock')">
-          <span class="quick-tile-icon">📄</span>
-          <span>CSV Import</span>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <span class="control-pill" style="cursor:default;" id="engineBadgePill">
+          ⚡ Zero-Key Engine
+        </span>
+        <button class="control-pill" onclick="resetDemo()" title="Restore Clean Seed Data">
+          ↺ Reset
         </button>
       </div>
     </header>
 
-    <!-- ═══ SUBPAGE HEADER (NON-HOME SECTIONS) ═══ -->
-    <div class="subpage-header hidden" id="subpageHeader">
-      <h2 id="subpageTitle">Stock & Inventory</h2>
-      <div style="display:flex;gap:6px;">
-        <button class="pill-btn" id="subRoleBadge" onclick="toggleRole()">👤 Owner</button>
-        <button class="pill-btn" onclick="showSection('home')">← Home</button>
+    <!-- ═══ WARM PERSONAL GREETING CARD ═══ -->
+    <div class="greeting-card" id="greetingCard">
+      <div class="greeting-salutation" id="greetingHeading">
+        Namaste, Ramesh! 👋
+      </div>
+      <div class="greeting-shop" id="greetingSubtext">
+        Ready for a great day at Sri Lakshmi Kirana
+      </div>
+
+      <!-- Clean 2-Pill Financial Summary Strip -->
+      <div class="summary-pills-strip">
+        <div class="summary-pill">
+          <div class="summary-pill-label">Today's Sales</div>
+          <div class="summary-pill-val" id="todaySalesVal">₹0</div>
+        </div>
+        <div class="summary-pill">
+          <div class="summary-pill-label">Est. Profit*</div>
+          <div class="summary-pill-val profit" id="estProfitVal">₹0</div>
+          <div class="summary-pill-note">*estimated from item cost data</div>
+        </div>
       </div>
     </div>
 
-    <!-- ═══ HOME SECTION ═══ -->
-    <main id="homeSection" class="section">
-      <!-- Offline Pending Sync Banner -->
-      <div id="offlineSyncBanner" class="card hidden" style="background:#FFFAEB;border-color:#FEDF89;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-          <div>
-            <div style="font-size:13px;font-weight:700;color:#B54708;">📶 Offline Mode — Pending Sync</div>
-            <div style="font-size:11px;color:#93370D;" id="offlineQueueCount">0 entries queued locally</div>
+    <!-- ═══ COMPACT "NEEDS YOUR ATTENTION" PRIORITY ALERT STRIP ═══ -->
+    <div class="alerts-strip" id="alertsStrip">
+      <!-- 2 to 3 Priority Alert Cards loaded dynamically -->
+    </div>
+
+    <!-- ═══ TAB 1: VOICE FLOW (DEFAULT SCREEN) ═══ -->
+    <main id="tabVoiceFlow" class="section">
+      <!-- Big Central Mic Hero Card -->
+      <div class="mic-hero-card">
+        <div class="mic-top-bar">
+          <div class="mic-title-tag">
+            <span>🎙️</span> Voice Co-Pilot
           </div>
-          <button class="btn btn-primary btn-sm" onclick="toggleOnline()">Go Online & Sync</button>
+          <select id="voiceLangSelect" class="lang-select" onchange="changeVoiceLanguage()">
+            <option value="en-IN" selected>English (en-IN)</option>
+            <option value="kn-IN">ಕನ್ನಡ (kn-IN)</option>
+            <option value="hi-IN">हिन्दी (hi-IN)</option>
+            <option value="ta-IN">தமிழ் (ta-IN)</option>
+          </select>
+        </div>
+
+        <!-- Big Central Microphone Button -->
+        <button class="big-mic-button" id="mainMicBtn" onclick="toggleContinuousListening()" title="Tap to Speak / Stop">
+          🎙️
+        </button>
+
+        <div class="mic-status-text" id="micStatusText">
+          Tap to Speak
+        </div>
+
+        <div class="mic-timer-pill hidden" id="micTimerPill">
+          <div class="waveform-mini">
+            <span class="waveform-bar"></span>
+            <span class="waveform-bar"></span>
+            <span class="waveform-bar"></span>
+            <span class="waveform-bar"></span>
+          </div>
+          <span id="micTimer">00:00</span>
         </div>
       </div>
 
-      <!-- Mini KPI Strip -->
-      <div class="mini-kpi-row">
-        <div class="mini-kpi" onclick="showSection('stock')" style="cursor:pointer;">
-          <div class="mini-kpi-label">Low Stock</div>
-          <div class="mini-kpi-val" id="kpiLowStock" style="color:var(--danger);">0</div>
+      <!-- Real-Time "What I'm Hearing" Box -->
+      <div class="live-hearing-card hidden" id="liveHearingCard">
+        <div class="live-hearing-header">
+          <span>🔴 What I'm Hearing:</span>
+          <span id="liveLangLabel">en-IN</span>
         </div>
-        <div class="mini-kpi" onclick="showSection('khata')" style="cursor:pointer;">
-          <div class="mini-kpi-label">Overdue Udhaar</div>
-          <div class="mini-kpi-val" id="kpiOverdueCredit" style="color:var(--warning);">₹0</div>
-        </div>
-        <div class="mini-kpi" onclick="showSection('audit')" style="cursor:pointer;">
-          <div class="mini-kpi-label">Approvals</div>
-          <div class="mini-kpi-val" id="kpiPendingApprovals" style="color:var(--primary);">0</div>
+        <div class="live-hearing-body" id="liveHearingBody">
+          <span class="final" id="hearingFinal"></span>
+          <span class="interim" id="hearingInterim">Listening...</span>
         </div>
       </div>
 
-      <!-- Frequent Khata Customers Row -->
-      <div class="section-header-row">
-        <div class="section-title">Frequent Khata Customers</div>
-        <button class="section-link" onclick="showSection('khata')">View All →</button>
-      </div>
-      <div class="khata-avatars-row" id="frequentKhataRow"></div>
-
-      <!-- Smart Alerts (Collapsible) -->
-      <div class="card">
-        <div class="section-header-row" style="margin-bottom:6px;">
-          <div class="section-title">🔔 Smart Alerts <span class="badge badge-danger" id="alertsCountBadge">0</span></div>
-          <button class="section-link" onclick="toggleAlertsExpand()" id="alertsToggleBtn">Show</button>
-        </div>
-        <div id="smartAlertsList" class="hidden"></div>
+      <!-- Action Feed & Prominent Green Confirmation Card -->
+      <div class="action-feed" id="voiceActionFeed">
+        <!-- Live confirmation cards & assistant responses inserted here -->
       </div>
 
-      <!-- Recent Transactions -->
-      <div class="card">
-        <div class="section-header-row">
-          <div class="section-title">Recent Ledger Activity</div>
-          <button class="section-link" onclick="showSection('audit')">Audit Log →</button>
+      <!-- 4 Compact 1-Click Test Chips -->
+      <div class="compact-chips-bar">
+        <div class="chips-title">⚡ 1-Click Test Commands:</div>
+        <div class="chips-row">
+          <button class="test-chip" onclick="runTestChip('Sold 2 packets of milk and 1 kg sugar', 'en-IN')">
+            🛒 2 milk & 1kg sugar
+          </button>
+          <button class="test-chip" onclick="runTestChip('ಹಾಲು ಎಷ್ಟು ಉಳಿದಿದೆ?', 'kn-IN')">
+            🥛 ಹಾಲು ಎಷ್ಟು ಉಳಿದಿದೆ?
+          </button>
+          <button class="test-chip" onclick="runTestChip('Ramesh ko 200 rupaye ka udhaar likho', 'hi-IN')">
+            📒 Ramesh ₹200 udhaar
+          </button>
+          <button class="test-chip" onclick="runTestChip('Ravi bought milk', 'en-IN')">
+            ❓ Ravi bought milk (Clarify)
+          </button>
         </div>
-        <div id="recentTransactionsList"></div>
+      </div>
+
+      <!-- Text Fallback Input Bar -->
+      <div class="text-fallback-bar">
+        <input type="text" id="voiceTextInput" class="text-fallback-input" placeholder="Type command if in noisy shop..." onkeydown="if(event.key==='Enter') sendTextFallback()" />
+        <button class="send-btn" onclick="sendTextFallback()" title="Send">➤</button>
       </div>
     </main>
 
-    <!-- ═══ STOCK & CSV SECTION ═══ -->
-    <section id="stockSection" class="section hidden">
-      <!-- CSV Import Card -->
-      <div class="card">
-        <div class="section-header-row">
-          <div class="section-title">📄 AI-Assisted CSV Import</div>
-          <a href="/sample_inventory.csv" download class="section-link">Sample CSV</a>
-        </div>
-        <p style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;">
-          Auto-maps columns, flags missing cost prices/anomalies, and merges after Owner confirmation.
-        </p>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <input type="file" id="csvFileInput" accept=".csv" class="input" style="padding:7px;" />
-          <button class="btn btn-primary btn-sm" onclick="previewCSV()">Preview</button>
-        </div>
-        <div id="csvPreviewContainer" class="hidden" style="margin-top:12px;"></div>
+    <!-- ═══ TAB 2: RECORDS (STOCK & CREDIT) ═══ -->
+    <section id="tabRecords" class="section hidden">
+      <!-- Records Subsegment Switcher -->
+      <div class="segment-tabs-row">
+        <button class="segment-btn active" id="subtabStockBtn" onclick="switchRecordsSubtab('stock')">
+          📦 Inventory Stock (<span id="stockCountBadge">0</span>)
+        </button>
+        <button class="segment-btn" id="subtabKhataBtn" onclick="switchRecordsSubtab('khata')">
+          📒 Customer Khata (<span id="khataCountBadge">0</span>)
+        </button>
       </div>
 
-      <!-- Inventory Search + Add -->
-      <div style="display:flex;gap:8px;margin-bottom:12px;">
-        <input type="text" id="inventorySearch" class="input" placeholder="Search stock (Milk, Atta, Dal...)" oninput="renderInventory()" />
-        <button class="btn btn-primary" onclick="openAddItemModal()">+ Add</button>
-      </div>
-      <div class="card" id="inventoryListCard"></div>
-    </section>
-
-    <!-- ═══ KHATA / CREDIT LEDGER SECTION ═══ -->
-    <section id="khataSection" class="section hidden">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-        <div>
-          <div style="font-size:12px;color:var(--text-secondary);">Total Outstanding Udhaar</div>
-          <div style="font-size:22px;font-weight:800;color:var(--primary);" id="khataTotalBalance">₹0</div>
-        </div>
-        <button class="btn btn-primary" onclick="openAddCustomerModal()">+ New Customer</button>
-      </div>
-      <div id="customersListContainer"></div>
-    </section>
-
-    <!-- ═══ AUDIT & APPROVALS SECTION ═══ -->
-    <section id="auditSection" class="section hidden">
-      <div class="card">
-        <div class="section-header-row">
-          <div class="section-title">🛡️ Owner Approval Queue</div>
-          <span class="badge badge-warning" id="approvalQueueBadge">0 Pending</span>
-        </div>
-        <div id="approvalQueueList"></div>
-      </div>
-
-      <div class="card">
-        <div class="section-title" style="margin-bottom:10px;">📜 Immutable Activity & Audit Log</div>
-        <div id="auditLogList"></div>
-      </div>
-    </section>
-
-    <!-- ═══ VOICE CO-PILOT OVERLAY ═══ -->
-    <div class="voice-overlay" id="voiceOverlay">
-      <div class="voice-header">
-        <div class="voice-header-left">
-          <button class="hero-icon-btn" onclick="closeVoiceOverlay()">←</button>
-          <div>
-            <div style="font-size:15px;font-weight:800;">KiranaVoice Co-Pilot</div>
-            <div style="font-size:11px;opacity:0.85;" id="voiceEngineSubtext">Local Voice Engine (Zero-Key)</div>
+      <!-- Subview: Inventory Stock -->
+      <div id="subviewStock">
+        <!-- CSV Import Card -->
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <div style="font-size:13px;font-weight:700;">📄 AI-Assisted CSV Import</div>
+            <a href="/sample_inventory.csv" download class="btn btn-outline" style="padding:4px 8px;font-size:10px;">Download Sample</a>
           </div>
+          <p style="font-size:11px;color:var(--text-secondary);margin-bottom:10px;">
+            Auto-maps columns, detects cost/stock anomalies, and merges upon Owner approval.
+          </p>
+          <div style="display:flex;gap:6px;">
+            <input type="file" id="csvFileInput" accept=".csv" class="form-input" style="padding:5px 8px;font-size:11px;" />
+            <button class="btn btn-primary" onclick="uploadCsvPreview()">Preview</button>
+          </div>
+          <div id="csvPreviewBox" class="hidden" style="margin-top:10px;"></div>
         </div>
-        <select id="voiceLanguageSelect" class="select" style="width:auto;padding:6px 10px;font-size:12px;border-radius:999px;">
-          <option value="kn-IN">ಕನ್ನಡ (kn-IN)</option>
-          <option value="hi-IN">हिन्दी (hi-IN)</option>
-          <option value="ta-IN">தமிழ் (ta-IN)</option>
-          <option value="en-IN" selected>English (en-IN)</option>
-        </select>
+
+        <!-- Inventory List Card -->
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">
+            <input type="text" id="inventorySearchInput" class="form-input" placeholder="Search products..." oninput="filterInventoryList()" style="font-size:11px;padding:7px 10px;" />
+            <button class="btn btn-primary" onclick="openAddProductModal()">+ Add</button>
+          </div>
+          <div id="inventoryItemsContainer"></div>
+        </div>
       </div>
 
-      <div class="voice-body" id="voiceBodyScroll">
-        <!-- Mic Stage -->
-        <div class="mic-stage-card">
-          <button class="main-mic-btn" id="mainMicBtn" onclick="toggleListening()">🎙️</button>
-          <div class="mic-status-label" id="micStatusLabel">Tap to Start Continuous Listening</div>
-          <div class="mic-timer-row">
-            <div class="waveform" id="voiceWaveform">
-              <span class="wave-bar"></span>
-              <span class="wave-bar"></span>
-              <span class="wave-bar"></span>
-              <span class="wave-bar"></span>
-              <span class="wave-bar"></span>
+      <!-- Subview: Customer Khata -->
+      <div id="subviewKhata" class="hidden">
+        <!-- Khata Total Summary -->
+        <div class="card" style="background:var(--surface-alt);border-color:var(--border);">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <div style="font-size:11px;color:var(--text-secondary);font-weight:600;">Total Outstanding Credit</div>
+              <div style="font-size:22px;font-weight:800;color:var(--primary);" id="totalKhataOutstanding">₹0</div>
             </div>
-            <span class="rec-timer hidden" id="recTimer">00:00</span>
-          </div>
-
-          <div style="display:flex;justify-content:center;gap:12px;margin-top:12px;flex-wrap:wrap;">
-            <label style="font-size:11px;font-weight:600;display:flex;align-items:center;gap:5px;cursor:pointer;">
-              <input type="checkbox" id="handsFreeToggle" checked />
-              Hands-Free Auto-Resume
-            </label>
-            <button class="btn btn-danger btn-sm hidden" id="stopTtsBtn" onclick="stopTTS()">⏹ Stop Audio</button>
+            <button class="btn btn-primary" onclick="openAddCustomerModal()">+ New Khata</button>
           </div>
         </div>
 
-        <!-- LIVE INTERIM TRANSCRIPT BOX -->
-        <div class="live-transcript-box hidden" id="liveTranscriptBox">
-          <div class="live-transcript-header">
-            <span>🔴 LIVE HEARING / RECORDING...</span>
-            <span id="liveLangTag">en-IN</span>
-          </div>
-          <div class="final-transcript" id="finalTranscriptText"></div>
-          <div class="interim-transcript" id="interimTranscriptText">Speak naturally...</div>
+        <!-- Khata Customer List -->
+        <div id="customersContainer"></div>
+      </div>
+    </section>
+
+    <!-- ═══ TAB 3: ACTIVITY & APPROVALS ═══ -->
+    <section id="tabActivity" class="section hidden">
+      <!-- Owner Approval Queue Card -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div style="font-size:13px;font-weight:700;">🛡️ Owner Approval Queue</div>
+          <span class="badge badge-warning" id="pendingApprovalsBadge">0 Pending</span>
         </div>
+        <div id="approvalsListContainer"></div>
+      </div>
 
-        <!-- 1-Click Multilingual Sample Chips -->
-        <div class="card" style="padding:12px;">
-          <div style="font-size:11px;font-weight:700;color:var(--text-secondary);">⚡ 1-CLICK MULTILINGUAL SAMPLES</div>
-          <div class="chips-scroll">
-            <button class="sample-chip" onclick="sendSampleChip('Sold 2 packets of milk and 1 kg sugar', 'en-IN')">🛒 2 milk & 1kg sugar</button>
-            <button class="sample-chip" onclick="sendSampleChip('5 packet maggi becha 70 rupaye mein', 'hi-IN')">🇮🇳 5 maggi becha ₹70</button>
-            <button class="sample-chip" onclick="sendSampleChip('ಹಾಲು ಎಷ್ಟು ಉಳಿದಿದೆ?', 'kn-IN')">ಕನ್ನಡ ಹಾಲು stock?</button>
-            <button class="sample-chip" onclick="sendSampleChip('Suresh ge 300 rupayi udhar bari', 'kn-IN')">📒 Suresh ₹300 udhar</button>
-            <button class="sample-chip" onclick="sendSampleChip('Ramesh ko 200 rupaye ka udhaar likho', 'hi-IN')">🇮🇳 Ramesh ₹200 udhaar</button>
-            <button class="sample-chip" onclick="sendSampleChip('Aaj ka hisab batao', 'hi-IN')">📊 Aaj ka hisab</button>
-            <button class="sample-chip" onclick="sendSampleChip('ரமேஷ்க்கு 200 ரூபாய் கடன் எழுது', 'ta-IN')">தமிழ் ரமேஷ் கடன்</button>
-            <button class="sample-chip" onclick="sendSampleChip('பால் எவ்வளவு கையிருப்பு உள்ளது?', 'ta-IN')">தமிழ் பால் இருப்பு?</button>
-            <button class="sample-chip" onclick="sendSampleChip('What is today\'s summary?', 'en-IN')">📈 Today's summary</button>
-            <button class="sample-chip" onclick="sendSampleChip('Ravi bought milk', 'en-IN')">❓ Ambiguous (Clarify)</button>
-            <button class="sample-chip" onclick="sendSampleChip('दो पैकेट', 'hi-IN')">❓ दो पैकेट (Clarify)</button>
-          </div>
+      <!-- Chronological Activity & Audit Trail Card -->
+      <div class="card">
+        <div style="font-size:13px;font-weight:700;margin-bottom:10px;">📜 Chronological Audit Trail</div>
+        <div id="auditLogContainer"></div>
+      </div>
+
+      <!-- Shop Settings Card -->
+      <div class="card">
+        <div style="font-size:13px;font-weight:700;margin-bottom:10px;">⚙️ Shop Profile & Preferences</div>
+        <div class="form-group">
+          <label class="form-label">Shop Name</label>
+          <input type="text" id="settingsShopName" class="form-input" />
         </div>
-
-        <!-- Conversation Feed -->
-        <div id="voiceFeedContainer"></div>
+        <div class="form-group">
+          <label class="form-label">Owner Name</label>
+          <input type="text" id="settingsOwnerName" class="form-input" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Location / Address</label>
+          <input type="text" id="settingsLocation" class="form-input" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Default Spoken Dialect</label>
+          <select id="settingsDefaultLang" class="form-select">
+            <option value="kn-IN">ಕನ್ನಡ (kn-IN)</option>
+            <option value="en-IN">English (en-IN)</option>
+            <option value="hi-IN">हिन्दी (hi-IN)</option>
+            <option value="ta-IN">தமிழ் (ta-IN)</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" style="width:100%;margin-top:4px;" onclick="saveShopSettings()">Save Settings</button>
       </div>
+    </section>
 
-      <!-- Text Fallback Input -->
-      <div class="voice-input-bar">
-        <input type="text" id="voiceTextInput" class="input" placeholder="Type command (e.g., Sold 2 packets milk and 1 kg sugar)" onkeydown="if(event.key==='Enter') sendTextVoice()" />
-        <button class="btn btn-primary" onclick="sendTextVoice()">Send</button>
-      </div>
-    </div>
-
-    <!-- ═══ BOTTOM NAVIGATION BAR WITH FLOATING MIC FAB ═══ -->
-    <nav class="bottom-nav">
-      <button class="nav-btn active" id="navHome" onclick="showSection('home')">
-        <span class="nav-icon">🏠</span>
-        <span>Home</span>
+    <!-- ═══ 3 SPACIOUS BOTTOM TABS ═══ -->
+    <nav class="bottom-nav-3">
+      <button class="nav-tab-btn active" id="navTabVoice" onclick="switchMainTab('voice')">
+        <span class="tab-icon">🎙️</span>
+        <span>Voice Flow</span>
       </button>
-      <button class="nav-btn" id="navStock" onclick="showSection('stock')">
-        <span class="nav-icon">📦</span>
-        <span>Stock</span>
+      <button class="nav-tab-btn" id="navTabRecords" onclick="switchMainTab('records')">
+        <span class="tab-icon">📁</span>
+        <span>Records</span>
       </button>
-      <div class="mic-fab-wrap">
-        <button class="mic-fab-btn" id="mainMicFab" onclick="openVoiceOverlay(true)" title="Voice Assistant">🎙️</button>
-      </div>
-      <button class="nav-btn" id="navKhata" onclick="showSection('khata')">
-        <span class="nav-icon">📒</span>
-        <span>Khata</span>
-      </button>
-      <button class="nav-btn" id="navAudit" onclick="showSection('audit')">
-        <span class="nav-icon">🛡️</span>
-        <span>Audit</span>
+      <button class="nav-tab-btn" id="navTabActivity" onclick="switchMainTab('activity')">
+        <span class="tab-icon">🛡️</span>
+        <span>Activity & Approvals</span>
       </button>
     </nav>
 
-    <!-- ═══ MODALS ═══ -->
-    <div id="modalContainer" class="modal-backdrop hidden" onclick="if(event.target===this) closeModal()">
-      <div class="modal-card" id="modalContent"></div>
+    <!-- ═══ MODAL OVERLAY ═══ -->
+    <div id="modalOverlay" class="modal-overlay hidden" onclick="if(event.target===this) closeModal()">
+      <div class="modal-content" id="modalContent"></div>
     </div>
 
   </div>
 </div>
 
-<script src="/static/app.js?v=2"></script>
+<script src="/static/app.js?v=3"></script>
 </body>
 </html>

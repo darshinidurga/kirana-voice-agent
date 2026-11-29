@@ -708,6 +708,12 @@ def process_voice_query(req: VoiceQueryRequest):
             response_text = f"Recorded ₹{amount:.0f} udhaar for {customer_name}. Total balance is now ₹{new_balance:.0f}.{warning_note}"
             extra_data["customer"] = customer_name
             extra_data["new_balance"] = new_balance
+            extra_data["credit_entry"] = {
+                "customer": customer_name,
+                "amount": amount,
+                "balance_before": cust_balance,
+                "balance_after": new_balance
+            }
 
         elif intent == "settle_credit":
             customer_name = entities.get("customer")
@@ -786,12 +792,42 @@ def process_voice_query(req: VoiceQueryRequest):
             prod = entities.get("product")
             qty = float(entities.get("quantity") or 0.0)
 
-            c.execute("""
-                INSERT INTO transactions (type, amount, details, customer_id, timestamp, role, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, ("purchase", amount, f"Restock/Expense: {qty} {prod or 'goods'} (₹{amount})", None, now_str, role, "completed"))
-            log_audit(role, "RECORD_EXPENSE", "TRANSACTION", str(c.lastrowid), f"Expense of ₹{amount}", conn=conn)
-            response_text = f"Recorded expense of ₹{amount:.0f}."
+            inv_item = None
+            if prod:
+                c.execute("SELECT * FROM inventory WHERE LOWER(name) LIKE ? OR LOWER(local_name) LIKE ? LIMIT 1",
+                          (f"%{prod.lower()}%", f"%{prod.lower()}%"))
+                inv_item = c.fetchone()
+
+            if inv_item and qty > 0:
+                stock_before = float(inv_item["quantity"])
+                stock_after = stock_before + qty
+                cost_price = float(inv_item["cost_price"] or 0.0)
+                total_cost = amount if amount > 0 else (cost_price * qty if cost_price > 0 else 0.0)
+                c.execute("UPDATE inventory SET quantity=? WHERE id=?", (stock_after, inv_item["id"]))
+                details = f"Restocked +{qty:g} {inv_item['unit']} of {inv_item['name']}"
+                if total_cost > 0:
+                    details += f" (₹{total_cost:.0f})"
+                c.execute("""
+                    INSERT INTO transactions (type, amount, details, customer_id, timestamp, role, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, ("purchase", total_cost, details, None, now_str, role, "completed"))
+                log_audit(role, "RESTOCK_INVENTORY", "INVENTORY", str(inv_item["id"]), details, conn=conn)
+                extra_data["items_restocked"] = [{
+                    "product": inv_item["name"],
+                    "qty": qty,
+                    "unit": inv_item["unit"],
+                    "stock_before": stock_before,
+                    "stock_after": stock_after,
+                    "amount": total_cost
+                }]
+                response_text = f"Restocked! Added {qty:g} {inv_item['unit']} of {inv_item['name'].split('(')[0].strip()}. Stock updated: {stock_after:g} {inv_item['unit']} in stock."
+            else:
+                c.execute("""
+                    INSERT INTO transactions (type, amount, details, customer_id, timestamp, role, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, ("purchase", amount, f"Restock/Expense: {qty} {prod or 'goods'} (₹{amount})", None, now_str, role, "completed"))
+                log_audit(role, "RECORD_EXPENSE", "TRANSACTION", str(c.lastrowid), f"Expense of ₹{amount}", conn=conn)
+                response_text = f"Recorded expense of ₹{amount:.0f}."
 
         else:
             response_text = "Action could not be determined. Please specify product, customer, or amount."

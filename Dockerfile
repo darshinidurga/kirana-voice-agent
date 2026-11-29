@@ -17,6 +17,8 @@ RUN mkdir -p /data
 # Copy project files
 COPY backend/ ./backend/
 COPY frontend/ ./frontend/
+COPY static/ ./static/
+COPY nlp_parser.py ./nlp_parser.py
 COPY sample_inventory.csv ./sample_inventory.csv
 
 # Expose port

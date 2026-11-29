@@ -92,6 +92,29 @@ def extract_amount(text: str) -> Optional[float]:
                 val = val * 1000
         return val
 
+    # Pattern 3: 500 on credit / 500 credit / 500 udhaar / 500 ka udhaar / 500 baaki
+    m3 = re.search(r'(\d+(?:\.\d+)?)\s*(?:on\s+credit|credit|udhaar|udhar|khata|khaata|baaki|saala)', text, re.I)
+    if m3:
+        return float(m3.group(1))
+
+    # Pattern 4: credit of 500 / udhaar 500 / credit 500 / khate mein 500
+    m4 = re.search(r'(?:credit|udhaar|udhar|khata|saala|kadan)\s*(?:of|mein|me|ka|ke|ko)?\s*(\d+(?:\.\d+)?)', text, re.I)
+    if m4:
+        return float(m4.group(1))
+
+    # Pattern 5: bought 500 on credit / bought 500
+    m5 = re.search(r'\bbought\s*(\d+(?:\.\d+)?)\b', text, re.I)
+    if m5 and any(w in text.lower() for w in ["credit", "udhaar", "udhar", "khata", "rupee", "rs"]):
+        return float(m5.group(1))
+
+    # Pattern 6: Bare number in credit / udhaar phrase (e.g. "Ravi 500 credit", "Ravi bought 500 on credit")
+    if any(w in text.lower() for w in ["credit", "udhaar", "udhar", "khata", "kadan"]):
+        m6 = re.search(r'\b(\d+(?:\.\d+)?)\b', text)
+        if m6:
+            val = float(m6.group(1))
+            if 1 <= val <= 100000:
+                return val
+
     # Word-based numbers: "do sau rupaye" -> 200
     if re.search(r'(?:do|eradu|irandu)\s*(?:sau|nooru|நூறு)', text, re.I):
         return 200.0
