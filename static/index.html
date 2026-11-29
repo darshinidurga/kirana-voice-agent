@@ -111,9 +111,37 @@
         </div>
       </div>
 
-      <!-- Action Feed & Prominent Green Confirmation Card -->
-      <div class="action-feed" id="voiceActionFeed">
-        <!-- Live confirmation cards & assistant responses inserted here -->
+      <!-- ═══ LATEST VOICE RECEIPT CARD (IN-PLACE, 1-TAP UNDO) ═══ -->
+      <div class="latest-receipt-container" id="latestReceiptContainer">
+        <div class="receipt-card receipt-idle" id="receiptIdlePlaceholder">
+          <div class="receipt-idle-icon">⚡</div>
+          <div class="receipt-idle-text">Ready for voice counter commands. Speak naturally or tap a test command below.</div>
+        </div>
+      </div>
+
+      <!-- ═══ LIVE KIRANA COUNTER SNAPSHOT (2 COMPACT SIDE-BY-SIDE CARDS) ═══ -->
+      <div class="counter-snapshot-grid">
+        <!-- Card A: Stock Watch -->
+        <div class="snapshot-card" id="stockWatchCard">
+          <div class="snapshot-header">
+            <span class="snapshot-title">📦 Stock Watch (Low & Fast)</span>
+            <span class="snapshot-tag tag-live" id="stockWatchTag">Live</span>
+          </div>
+          <div class="snapshot-list" id="stockWatchList">
+            <div class="snapshot-empty">Loading stock items...</div>
+          </div>
+        </div>
+
+        <!-- Card B: Khata Watch -->
+        <div class="snapshot-card" id="khataWatchCard">
+          <div class="snapshot-header">
+            <span class="snapshot-title">📒 Khata Watch (Udhaar)</span>
+            <span class="snapshot-tag tag-khata" id="khataWatchTag">Pending</span>
+          </div>
+          <div class="snapshot-list" id="khataWatchList">
+            <div class="snapshot-empty">Loading customer balances...</div>
+          </div>
+        </div>
       </div>
 
       <!-- 4 Compact 1-Click Test Chips -->

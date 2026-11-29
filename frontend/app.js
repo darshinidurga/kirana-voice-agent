@@ -40,7 +40,8 @@ async function refreshAllData() {
     loadInventory(),
     loadCustomers(),
     loadApprovals(),
-    loadAuditLogs()
+    loadAuditLogs(),
+    renderCounterSnapshot()
   ]);
 }
 
@@ -242,7 +243,15 @@ async function resetDemo() {
     const data = await res.json();
     if (data.status === "ok" || data.success) {
       pendingContext = null;
-      document.getElementById("voiceActionFeed").innerHTML = "";
+      const receiptContainer = document.getElementById("latestReceiptContainer");
+      if (receiptContainer) {
+        receiptContainer.innerHTML = `
+          <div class="receipt-card receipt-idle" id="receiptIdlePlaceholder">
+            <div class="receipt-idle-icon">⚡</div>
+            <div class="receipt-idle-text">Demo reset to fresh seed state. Ready for counter voice commands.</div>
+          </div>
+        `;
+      }
       refreshAllData();
     }
   } catch (e) {
@@ -276,7 +285,10 @@ function initWebSpeech() {
     updateHearingBox(finalChunk.trim(), interim.trim());
 
     if (finalChunk.trim()) {
-      processUtterance(finalChunk.trim());
+      const clean = finalChunk.trim();
+      if (!isNoiseFragment(clean)) {
+        processUtterance(clean);
+      }
     }
   };
 
@@ -392,10 +404,25 @@ function updateHearingBox(finalTxt, interimTxt) {
   interimEl.textContent = interimTxt || (finalTxt ? "" : "Listening...");
 }
 
-// ─── PROCESS VOICE / TEXT UTTERANCE ───
+// ─── NOISE FRAGMENT FILTER (< 3 CHARACTERS OR 1-WORD FILLERS) ───
+function isNoiseFragment(text) {
+  if (!text) return true;
+  const cleaned = text.trim();
+  if (cleaned.length < 3) return true;
+  const fillers = ["go", "go.", "ok", "yes", "no", "uh", "um", "ah", "ha", "the", "a", "an", "and", "so", "oh"];
+  if (fillers.includes(cleaned.toLowerCase())) return true;
+  return false;
+}
+
+// ─── PROCESS VOICE / TEXT UTTERANCE (ZERO CHAT BUBBLES, IN-PLACE RECEIPT) ───
 function runTestChip(text, lang) {
-  document.getElementById("voiceLangSelect").value = lang;
-  document.getElementById("liveLangLabel").textContent = lang;
+  if (lang) {
+    document.getElementById("voiceLangSelect").value = lang;
+    document.getElementById("liveLangLabel").textContent = lang;
+    if (speechRecognition && isSessionActive) {
+      speechRecognition.lang = lang;
+    }
+  }
   processUtterance(text);
 }
 
@@ -408,7 +435,7 @@ function sendTextFallback() {
 }
 
 async function processUtterance(text) {
-  appendUserBubble(text);
+  if (isNoiseFragment(text)) return;
   const lang = document.getElementById("voiceLangSelect").value;
 
   // Offline Simulator handling
@@ -417,12 +444,17 @@ async function processUtterance(text) {
       id: Date.now(),
       type: "voice_query",
       text,
+      preferred_lang: lang,
       role: currentRole,
       created_at: new Date().toISOString()
     });
     localStorage.setItem("kirana_offline_queue", JSON.stringify(offlineQueue));
     updateOfflineUI();
-    appendClarificationCard(`📶 Offline Mode: Command queued locally ("Pending Sync"). It will sync automatically when back online.`);
+    renderVoiceReceipt({
+      requires_clarification: true,
+      clarification_question: `📶 Offline Mode: Command queued locally ("Pending Sync"). It will sync automatically when back online.`,
+      clarification_subtitle: "Offline storage active"
+    });
     return;
   }
 
@@ -433,6 +465,7 @@ async function processUtterance(text) {
       body: JSON.stringify({
         text,
         language: lang,
+        preferred_lang: lang,
         pending_context: pendingContext,
         role: currentRole
       })
@@ -440,153 +473,254 @@ async function processUtterance(text) {
     const data = await res.json();
     pendingContext = data.requires_clarification ? data.pending_context : null;
 
-    renderAssistantResponse(data);
+    renderVoiceReceipt(data);
     speakTTS(data.response_text, lang);
-    refreshAllData();
+    await refreshAllData();
   } catch (e) {
     console.error("Voice process error", e);
   }
 }
 
-function appendUserBubble(text) {
-  const feed = document.getElementById("voiceActionFeed");
-  const div = document.createElement("div");
-  div.className = "user-bubble";
-  div.textContent = text;
-  feed.prepend(div);
-}
+// ─── SINGLE "LATEST VOICE RECEIPT" CARD (IN-PLACE WITH 1-TAP UNDO) ───
+function renderVoiceReceipt(data) {
+  const container = document.getElementById("latestReceiptContainer");
+  if (!container) return;
 
-function appendClarificationCard(question) {
-  const feed = document.getElementById("voiceActionFeed");
-  const div = document.createElement("div");
-  div.className = "assistant-response-wrap";
-  div.innerHTML = `
-    <div class="clarification-card">
-      ❓ ${escapeHtml(question)}
-    </div>
-  `;
-  feed.prepend(div);
-}
-
-function renderAssistantResponse(data) {
-  const feed = document.getElementById("voiceActionFeed");
-  const wrap = document.createElement("div");
-  wrap.className = "assistant-response-wrap";
-
-  // If requires clarification -> Never guess uncertain values!
+  // 1. Clarification Needed Card (Amber)
   if (data.requires_clarification) {
     const q = data.clarification_question || data.response_text || "Please provide missing details.";
-    wrap.innerHTML = `
-      <div class="clarification-card">
-        ❓ ${escapeHtml(q)}
+    const sub = data.clarification_subtitle || (data.preferred_lang && data.preferred_lang !== "en-IN" ? "Please clarify quantity, product or amount" : "");
+    container.innerHTML = `
+      <div class="receipt-card receipt-clarify">
+        <div class="receipt-head">
+          <div class="receipt-status-wrap">
+            <span class="receipt-status-title">⚠️ Needs Clarification</span>
+          </div>
+          <span class="badge badge-warning">Action Paused</span>
+        </div>
+        <div class="receipt-primary-text">${escapeHtml(q)}</div>
+        ${sub ? `<div class="receipt-subtitle-text">${escapeHtml(sub)}</div>` : ""}
       </div>
     `;
-    feed.prepend(wrap);
     return;
   }
 
+  // 2. Action Confirmed Card (Crisp Green with 1-Tap Undo)
   const extra = data.extra_data || data.data || {};
   const itemsSold = extra.items_sold || [];
   const itemsRestocked = extra.items_restocked || [];
   const creditEntry = extra.credit_entry;
   const paymentEntry = extra.payment_entry;
+  const txId = extra.transaction_id;
+  const canUndo = (extra.can_undo || txId) && txId;
 
-  let confirmRowsHtml = "";
-  let confirmHeaderTitle = "✓ Recorded & Updated";
-
+  let breakdownHtml = "";
   if (itemsSold.length > 0) {
-    confirmHeaderTitle = `✓ Recorded & Updated • Sale: ₹${Math.round(extra.total_amount || 0)}`;
-    confirmRowsHtml = itemsSold.map(i => {
-      const cleanName = i.product.split("(")[0].trim();
-      const leftNote = i.stock_after !== null && i.stock_after !== undefined ? `(${i.stock_after} left)` : "";
-      return `
-        <div class="confirmation-row">
-          <span><strong>${escapeHtml(cleanName)}</strong>: -${i.qty} ${i.unit} ${leftNote}</span>
-          <span><strong>₹${Math.round(i.subtotal)}</strong></span>
+    breakdownHtml = `
+      <div class="receipt-breakdown">
+        ${itemsSold.map(i => {
+          const cleanName = i.product.split("(")[0].trim();
+          const leftNote = (i.stock_after !== null && i.stock_after !== undefined) ? ` (${i.stock_after:g} left)` : "";
+          return `
+            <div class="receipt-breakdown-row">
+              <span><strong>${escapeHtml(cleanName)}</strong>: -${i.qty:g} ${i.unit}${leftNote}</span>
+              <strong>₹${Math.round(i.subtotal)}</strong>
+            </div>
+          `;
+        }).join("")}
+        <div class="receipt-breakdown-row" style="font-weight:800;border-top:1px dashed #A6F4C5;padding-top:4px;margin-top:2px;">
+          <span>Total Sale Recorded</span>
+          <span>₹${Math.round(extra.total_amount || 0)}</span>
         </div>
-      `;
-    }).join("");
+      </div>
+    `;
   } else if (itemsRestocked.length > 0) {
-    confirmHeaderTitle = "✓ Recorded & Updated • Stock Inward";
-    confirmRowsHtml = itemsRestocked.map(i => {
-      const cleanName = i.product.split("(")[0].trim();
-      return `
-        <div class="confirmation-row">
-          <span><strong>${escapeHtml(cleanName)}</strong>: +${i.qty} ${i.unit} (${i.stock_after} in stock)</span>
-          <span>✓ Restocked</span>
-        </div>
-      `;
-    }).join("");
+    breakdownHtml = `
+      <div class="receipt-breakdown">
+        ${itemsRestocked.map(i => {
+          const cleanName = i.product.split("(")[0].trim();
+          return `
+            <div class="receipt-breakdown-row">
+              <span><strong>${escapeHtml(cleanName)}</strong>: +${i.qty:g} ${i.unit} (${i.stock_after:g} now in stock)</span>
+              <strong>Restocked</strong>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
   } else if (creditEntry) {
-    confirmHeaderTitle = `✓ Recorded & Updated • Khata Entry`;
-    confirmRowsHtml = `
-      <div class="confirmation-row">
-        <span><strong>${escapeHtml(creditEntry.customer)}</strong>: +₹${Math.round(creditEntry.amount)} Udhaar</span>
-        <span>Balance: ₹${Math.round(creditEntry.balance_after)}</span>
+    breakdownHtml = `
+      <div class="receipt-breakdown">
+        <div class="receipt-breakdown-row">
+          <span>Customer: <strong>${escapeHtml(creditEntry.customer)}</strong></span>
+          <span>+₹${Math.round(creditEntry.amount)} Udhaar</span>
+        </div>
+        <div class="receipt-breakdown-row" style="font-weight:700;">
+          <span>Updated Total Balance:</span>
+          <span>₹${Math.round(creditEntry.balance_after)}</span>
+        </div>
       </div>
     `;
   } else if (paymentEntry) {
-    confirmHeaderTitle = `✓ Recorded & Updated • Repayment`;
-    confirmRowsHtml = `
-      <div class="confirmation-row">
-        <span><strong>${escapeHtml(paymentEntry.customer)}</strong>: -₹${Math.round(paymentEntry.amount)} Paid</span>
-        <span>Balance: ₹${Math.round(paymentEntry.balance_after)}</span>
+    breakdownHtml = `
+      <div class="receipt-breakdown">
+        <div class="receipt-breakdown-row">
+          <span>Customer: <strong>${escapeHtml(paymentEntry.customer)}</strong></span>
+          <span>-₹${Math.round(paymentEntry.amount)} Repaid</span>
+        </div>
+        <div class="receipt-breakdown-row" style="font-weight:700;">
+          <span>Remaining Balance:</span>
+          <span>₹${Math.round(paymentEntry.balance_after)}</span>
+        </div>
       </div>
     `;
   }
 
-  // 3-Stage Proof
-  const confPct = Math.round((data.confidence || 0.95) * 100);
-  const entities = data.entities || {};
-  const entityBadges = [];
-  entityBadges.push(`<span class="badge badge-primary">Action: ${data.intent || "record"}</span>`);
-  if (entities.product) entityBadges.push(`<span class="badge badge-primary">Item: ${escapeHtml(entities.product.split("(")[0].trim())}</span>`);
-  if (entities.customer) entityBadges.push(`<span class="badge badge-primary">Customer: ${escapeHtml(entities.customer)}</span>`);
-  if (entities.quantity) entityBadges.push(`<span class="badge badge-primary">Qty: ${entities.quantity} ${entities.unit || ""}</span>`);
-  if (entities.amount || extra.total_amount) entityBadges.push(`<span class="badge badge-success">₹${Math.round(entities.amount || extra.total_amount)}</span>`);
+  const primaryText = data.response_text || "Action completed successfully.";
+  const subtitleText = data.response_subtitle || "";
 
-  let stage3Change = "";
-  if (itemsSold.length > 0) {
-    stage3Change = itemsSold.map(i => `${i.product.split("(")[0].trim()}: ${i.stock_before}→${i.stock_after}`).join(" | ");
-  } else if (itemsRestocked.length > 0) {
-    stage3Change = itemsRestocked.map(i => `${i.product.split("(")[0].trim()}: ${i.stock_before}→${i.stock_after}`).join(" | ");
-  } else if (creditEntry) {
-    stage3Change = `${creditEntry.customer}: ₹${creditEntry.balance_before}→₹${creditEntry.balance_after}`;
-  } else if (extra.new_balance !== undefined) {
-    stage3Change = `Balance: ₹${Math.round(extra.new_balance)}`;
-  }
-
-  wrap.innerHTML = `
-    ${confirmRowsHtml ? `
-      <div class="confirmation-card">
-        <div class="confirmation-head">
-          <span>${confirmHeaderTitle}</span>
+  container.innerHTML = `
+    <div class="receipt-card receipt-confirmed" id="activeReceiptCard">
+      <div class="receipt-head">
+        <div class="receipt-status-wrap">
+          <span class="receipt-status-title">✓ Recorded & Updated</span>
+          <span class="receipt-saved-badge">⚡ 40s saved</span>
         </div>
-        ${confirmRowsHtml}
+        ${canUndo ? `
+          <button class="receipt-undo-btn" onclick="undoTransaction(${txId})" title="Revert this voice action in 1 tap">
+            ↶ Undo
+          </button>
+        ` : ""}
       </div>
-    ` : ""}
-
-    <div class="proof-details">
-      <div style="font-size:12px;font-weight:700;color:var(--text-primary);margin-bottom:2px;">
-        ${escapeHtml(data.response_text)}
-      </div>
-      <div><strong>1. Language:</strong> ${data.language || "en-IN"} · ${confPct}% Confidence</div>
-      <div class="proof-badges-row">
-        <strong>2. Entities:</strong> ${entityBadges.join("")}
-      </div>
-      ${stage3Change ? `
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:2px;">
-          <span><strong>3. Ledger Update:</strong> ${escapeHtml(stage3Change)}</span>
-          <span class="badge badge-warning">⚡ 40s saved</span>
-        </div>
-      ` : ""}
+      <div class="receipt-primary-text">${escapeHtml(primaryText)}</div>
+      ${subtitleText ? `<div class="receipt-subtitle-text">${escapeHtml(subtitleText)}</div>` : ""}
+      ${breakdownHtml}
     </div>
   `;
-
-  feed.prepend(wrap);
 }
 
-// ─── SPOKEN TTS READ-BACK WITH AUTO-RESUME ───
+// ─── 1-TAP UNDO TRANSACTION ───
+async function undoTransaction(txId) {
+  try {
+    const res = await fetch(`/api/transactions/${txId}/undo?role=${currentRole}`, {
+      method: "POST"
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      const container = document.getElementById("latestReceiptContainer");
+      if (container) {
+        container.innerHTML = `
+          <div class="receipt-card receipt-undone">
+            <div class="receipt-head">
+              <span class="receipt-status-title">↶ Action Undone</span>
+              <span class="badge">Reverted</span>
+            </div>
+            <div class="receipt-primary-text" style="color:var(--text-secondary);font-size:12px;font-weight:600;">
+              ${escapeHtml(data.message || "Transaction was successfully undone. Stock and balances restored.")}
+            </div>
+          </div>
+        `;
+      }
+      await refreshAllData();
+      speakTTS("Action undone. Stock and customer balance restored.", document.getElementById("voiceLangSelect").value);
+    } else {
+      alert(data.detail || "Could not undo transaction.");
+    }
+  } catch (e) {
+    console.error("Undo error", e);
+  }
+}
+
+// ─── LIVE KIRANA COUNTER SNAPSHOT (STOCK WATCH & KHATA WATCH) ───
+async function renderCounterSnapshot() {
+  try {
+    const res = await fetch("/api/counter-snapshot");
+    if (!res.ok) return;
+    const data = await res.json();
+
+    // Card A: Stock Watch (Top 3 Low & Fast-Moving Items)
+    const stockContainer = document.getElementById("stockWatchList");
+    if (stockContainer && data.stock_watch) {
+      if (data.stock_watch.length === 0) {
+        stockContainer.innerHTML = `<div class="snapshot-empty">All items well stocked</div>`;
+      } else {
+        stockContainer.innerHTML = data.stock_watch.map(item => {
+          const isLow = item.quantity <= item.min_stock_alert;
+          const badgeClass = isLow ? "badge-low" : "badge-ok";
+          const cleanName = item.name.split("(")[0].trim();
+          return `
+            <div class="snapshot-item flash-target clickable" id="stock-item-${item.id}" onclick="quickCheckStock('${escapeHtml(cleanName)}')" title="Tap to check stock aloud">
+              <div class="snapshot-item-left">
+                <span class="snapshot-item-name">${escapeHtml(cleanName)}</span>
+                <span class="snapshot-item-sub">₹${Math.round(item.selling_price)}/${item.unit}</span>
+              </div>
+              <span class="snapshot-badge ${badgeClass}">${item.quantity} ${item.unit}</span>
+            </div>
+          `;
+        }).join("");
+      }
+    }
+
+    // Card B: Khata Watch (Top 3 Customers with Pending Udhaar)
+    const khataContainer = document.getElementById("khataWatchList");
+    if (khataContainer && data.khata_watch) {
+      if (data.khata_watch.length === 0) {
+        khataContainer.innerHTML = `<div class="snapshot-empty">No pending udhaar</div>`;
+      } else {
+        khataContainer.innerHTML = data.khata_watch.map(cust => {
+          return `
+            <div class="snapshot-item flash-target clickable" id="khata-cust-${cust.id}" onclick="quickKhataAction('${escapeHtml(cust.name)}')" title="Tap to check balance / insert customer">
+              <div class="snapshot-item-left">
+                <span class="snapshot-item-name">${escapeHtml(cust.name)}</span>
+                <span class="snapshot-item-sub">Limit: ₹${Math.round(cust.credit_limit)}</span>
+              </div>
+              <span class="snapshot-badge badge-udhaar">₹${Math.round(cust.balance)}</span>
+            </div>
+          `;
+        }).join("");
+      }
+    }
+
+    // Trigger green flash animation on items
+    document.querySelectorAll(".flash-target").forEach(el => {
+      el.classList.add("flash-green");
+      setTimeout(() => el.classList.remove("flash-green"), 1400);
+    });
+  } catch (e) {
+    console.error("Counter snapshot error", e);
+  }
+}
+
+function quickCheckStock(prodName) {
+  const lang = document.getElementById("voiceLangSelect").value;
+  if (lang === "kn-IN") {
+    processUtterance(`${prodName} ಎಷ್ಟು ಉಳಿದಿದೆ?`);
+  } else if (lang === "hi-IN") {
+    processUtterance(`${prodName} kitna bacha hai?`);
+  } else if (lang === "ta-IN") {
+    processUtterance(`${prodName} எவ்வளவு கையிருப்பு உள்ளது?`);
+  } else {
+    processUtterance(`How much ${prodName} left?`);
+  }
+}
+
+function quickKhataAction(custName) {
+  const input = document.getElementById("voiceTextInput");
+  if (input) {
+    input.value = `${custName} `;
+    input.focus();
+  }
+  const lang = document.getElementById("voiceLangSelect").value;
+  if (lang === "kn-IN") {
+    processUtterance(`${custName} ಅವರ ಬಾಕಿ ಎಷ್ಟು?`);
+  } else if (lang === "hi-IN") {
+    processUtterance(`${custName} ka hisab`);
+  } else {
+    processUtterance(`What is ${custName}'s balance?`);
+  }
+}
+
+// ─── SPOKEN TTS READ-BACK (EXPLICIT INDIAN DIALECT / ACCENT MATCHING) ───
 function speakTTS(text, lang) {
   if (!("speechSynthesis" in window) || !text) return;
   window.speechSynthesis.cancel();
@@ -597,7 +731,22 @@ function speakTTS(text, lang) {
   }
 
   const utter = new SpeechSynthesisUtterance(text);
-  utter.lang = lang || "en-IN";
+  const targetLang = lang || document.getElementById("voiceLangSelect").value || "en-IN";
+  utter.lang = targetLang;
+
+  // Match native voices explicitly for kn, hi, ta, en-IN
+  const voices = window.speechSynthesis.getVoices() || [];
+  const langPrefix = targetLang.split("-")[0].toLowerCase();
+  const matchedVoice = voices.find(v => v.lang.toLowerCase() === targetLang.toLowerCase()) ||
+                       voices.find(v => v.lang.toLowerCase().startsWith(langPrefix)) ||
+                       voices.find(v => v.lang.toLowerCase().includes("in"));
+  if (matchedVoice) {
+    utter.voice = matchedVoice;
+  }
+
+  utter.rate = 0.95;
+  utter.pitch = 1.0;
+
   utter.onend = () => {
     isSpeakingTTS = false;
     if (isSessionActive && speechRecognition) {
@@ -610,6 +759,9 @@ function speakTTS(text, lang) {
         }
       }, 350);
     }
+  };
+  utter.onerror = () => {
+    isSpeakingTTS = false;
   };
   window.speechSynthesis.speak(utter);
 }

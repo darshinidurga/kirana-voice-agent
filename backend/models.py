@@ -43,6 +43,7 @@ class TransactionModel(BaseModel):
 class VoiceQueryRequest(BaseModel):
     text: str
     language: Optional[str] = "en-IN" # en-IN, hi-IN, kn-IN, ta-IN
+    preferred_lang: Optional[str] = None # en-IN, hi-IN, kn-IN, ta-IN
     role: Optional[str] = "owner" # owner or staff
     session_id: Optional[str] = "default"
     pending_context: Optional[Dict[str, Any]] = None

@@ -3,7 +3,7 @@ import json
 import random
 import logging
 from datetime import datetime, timedelta
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Tuple
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends
 from fastapi.staticfiles import StaticFiles
@@ -48,7 +48,7 @@ if os.path.exists(FRONTEND_DIR):
 def serve_index():
     index_file = os.path.join(FRONTEND_DIR, "index.html")
     if os.path.exists(index_file):
-        return FileResponse(index_file)
+        return FileResponse(index_file, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
     return {"message": "KiranaVoice API Running. Frontend directory not found."}
 
 @app.get("/sample_inventory.csv")
@@ -529,6 +529,207 @@ def simulate_upi_check(req: UPICheckRequest):
 # MULTILINGUAL VOICE QUERY & ASSISTANT
 # ==========================================
 
+MULTILINGUAL_TRANSLATIONS = {
+    "kn-IN": {
+        "and": "ಮತ್ತು",
+        "stock_low": " (ಕಡಿಮೆ ಸ್ಟಾಕ್!)",
+        "units": {"packet": "ಪ್ಯಾಕೆಟ್", "kg": "ಕೆಜಿ", "litre": "ಲೀಟರ್", "piece": "ಪೀಸ್", "box": "ಪೆಟ್ಟಿಗೆ", "bar": "ಸೋಪು", "pcs": "ಪೀಸ್"},
+        "products": {
+            "Aashirvaad Shudh Chakki Atta (5kg)": "ಆಶೀರ್ವಾದ್ ಆಟಾ",
+            "Fortune Sunlite Refined Sunflower Oil (1L)": "ಫಾರ್ಚೂನ್ ಎಣ್ಣೆ",
+            "Nandini Toned Fresh Milk (500ml)": "ನಂದಿನಿ ಹಾಲು",
+            "Amul Butter Pasteurized (100g)": "ಅಮುಲ್ ಬೆಣ್ಣೆ",
+            "Tata Salt Vaccum Evaporated (1kg)": "ಟಾಟಾ ಉಪ್ಪು",
+            "Toor Dal Desi Polished (1kg)": "ತೊಗರಿ ಬೇಳೆ",
+            "Maggi 2-Minute Masala Noodles (70g)": "ಮ್ಯಾಗಿ ನೂಡಲ್ಸ್",
+            "Parle-G Original Glucose Biscuits (250g)": "ಪಾರ್ಲೆ-ಜಿ ಬಿಸ್ಕತ್ತು",
+            "Brooke Bond Red Label Tea (250g)": "ರೆಡ್ ಲೇಬಲ್ ಚಹಾ",
+            "Madhur Pure & Hygienic Sugar (1kg)": "ಸಕ್ಕರೆ",
+            "Surf Excel Easy Wash Detergent (1kg)": "ಸರ್ಫ್ ಎಕ್ಸೆಲ್",
+            "Dettol Original Bath Soap (75g)": "ಡೆಟ್ಟಾಲ್ ಸೋಪು",
+            "Everest Garam Masala (100g)": "ಗರಂ ಮಸಾಲಾ",
+            "India Gate Basmati Rozzana (1kg)": "ಬಾಸ್ಮತಿ ಅಕ್ಕಿ",
+            "MTR Sambar Powder (100g)": "ಸಾಂಬಾರ್ ಪುಡಿ",
+            "Vim Dishwash Bar (300g)": "ವಿಮ್ ಬಾರ್",
+            "Lay's India's Magic Masala (50g)": "ಲೇಸ್ ಚಿಪ್ಸ್"
+        }
+    },
+    "hi-IN": {
+        "and": "और",
+        "stock_low": " (कम स्टॉक!)",
+        "units": {"packet": "पैकेट", "kg": "किलो", "litre": "लीटर", "piece": "पीस", "box": "डिब्बा", "bar": "साबुन", "pcs": "पीस"},
+        "products": {
+            "Aashirvaad Shudh Chakki Atta (5kg)": "आशीर्वाद आटा",
+            "Fortune Sunlite Refined Sunflower Oil (1L)": "फॉर्च्यून तेल",
+            "Nandini Toned Fresh Milk (500ml)": "नंदिनी दूध",
+            "Amul Butter Pasteurized (100g)": "अमूल मक्खन",
+            "Tata Salt Vaccum Evaporated (1kg)": "टाटा नमक",
+            "Toor Dal Desi Polished (1kg)": "तूर दाल",
+            "Maggi 2-Minute Masala Noodles (70g)": "मैगी नूडल्स",
+            "Parle-G Original Glucose Biscuits (250g)": "पारले-जी बिस्कुट",
+            "Brooke Bond Red Label Tea (250g)": "रेड लेबल चाय",
+            "Madhur Pure & Hygienic Sugar (1kg)": "चीनी",
+            "Surf Excel Easy Wash Detergent (1kg)": "सर्फ एक्सेल",
+            "Dettol Original Bath Soap (75g)": "डेटॉल साबुन",
+            "Everest Garam Masala (100g)": "गरम मसाला",
+            "India Gate Basmati Rozzana (1kg)": "बासमती चावल",
+            "MTR Sambar Powder (100g)": "सांभर पाउडर",
+            "Vim Dishwash Bar (300g)": "विम बार",
+            "Lay's India's Magic Masala (50g)": "लेज़ चिप्स"
+        }
+    },
+    "ta-IN": {
+        "and": "மற்றும்",
+        "stock_low": " (குறைந்த இருப்பு!)",
+        "units": {"packet": "பாக்கெட்", "kg": "கிலோ", "litre": "லிட்டர்", "piece": "துண்டு", "box": "டப்பா", "bar": "சோப்", "pcs": "துண்டு"},
+        "products": {
+            "Aashirvaad Shudh Chakki Atta (5kg)": "ஆசீர்வாத் கோதுமை மாவு",
+            "Fortune Sunlite Refined Sunflower Oil (1L)": "சூரியகாந்தி எண்ணெய்",
+            "Nandini Toned Fresh Milk (500ml)": "நந்தினி பால்",
+            "Amul Butter Pasteurized (100g)": "அமுல் வெண்ணெய்",
+            "Tata Salt Vaccum Evaporated (1kg)": "டாடா உப்பு",
+            "Toor Dal Desi Polished (1kg)": "துவரம் பருப்பு",
+            "Maggi 2-Minute Masala Noodles (70g)": "மேகி நூடுல்ஸ்",
+            "Parle-G Original Glucose Biscuits (250g)": "பார்லே-ஜி பிஸ்கட்",
+            "Brooke Bond Red Label Tea (250g)": "ரெட் லேபிள் டீ",
+            "Madhur Pure & Hygienic Sugar (1kg)": "சர்க்கரை",
+            "Surf Excel Easy Wash Detergent (1kg)": "சர்ப் எக்செல்",
+            "Dettol Original Bath Soap (75g)": "டெட்டால் சோப்",
+            "Everest Garam Masala (100g)": "கரம் மசாலா",
+            "India Gate Basmati Rozzana (1kg)": "பாசுமதி அரிசி",
+            "MTR Sambar Powder (100g)": "சாம்பார் பொடி",
+            "Vim Dishwash Bar (300g)": "விம் பார்",
+            "Lay's India's Magic Masala (50g)": "லேஸ் சிப்ஸ்"
+        }
+    }
+}
+
+def localize_name(name: str, lang: str) -> str:
+    if not name:
+        return ""
+    if lang in MULTILINGUAL_TRANSLATIONS and name in MULTILINGUAL_TRANSLATIONS[lang]["products"]:
+        return MULTILINGUAL_TRANSLATIONS[lang]["products"][name]
+    return name.split("(")[0].strip()
+
+def localize_unit(unit: str, lang: str) -> str:
+    if not unit:
+        return "pcs"
+    unit_l = unit.lower()
+    if lang in MULTILINGUAL_TRANSLATIONS:
+        return MULTILINGUAL_TRANSLATIONS[lang]["units"].get(unit_l, unit)
+    return unit
+
+def format_multilingual_response(intent: str, en_text: str, lang: str, entities: Optional[Dict[str, Any]] = None, extra_data: Optional[Dict[str, Any]] = None) -> Tuple[str, Optional[str]]:
+    entities = entities or {}
+    extra_data = extra_data or {}
+    if lang not in ["kn-IN", "hi-IN", "ta-IN"]:
+        return en_text, None
+
+    t = MULTILINGUAL_TRANSLATIONS[lang]
+    and_word = t["and"]
+
+    if intent == "record_sale":
+        items = extra_data.get("items_sold", [])
+        total_amt = extra_data.get("total_amount", 0.0)
+        parts = []
+        for i in items:
+            p_name = localize_name(i.get("product", ""), lang)
+            p_unit = localize_unit(i.get("unit", "pcs"), lang)
+            parts.append(f"{i['qty']:g} {p_unit} {p_name}")
+        joined = f" {and_word} ".join(parts) if len(parts) == 2 else (", ".join(parts[:-1]) + f" {and_word} " + parts[-1]) if len(parts) > 2 else (parts[0] if parts else "")
+
+        if lang == "kn-IN":
+            primary = f"ದಾಖಲಿಸಲಾಗಿದೆ! {joined} ₹{total_amt:.0f} ಗೆ ಮಾರಾಟವಾಗಿದೆ. ಸ್ಟಾಕ್ ನವೀಕರಿಸಲಾಗಿದೆ."
+        elif lang == "hi-IN":
+            primary = f"दर्ज किया गया! {joined} ₹{total_amt:.0f} में बिका। स्टॉक अपडेट हुआ।"
+        elif lang == "ta-IN":
+            primary = f"பதிவு செய்யப்பட்டது! {joined} ₹{total_amt:.0f} க்கு விற்கப்பட்டது. இருப்பு புதுப்பிக்கப்பட்டது."
+        return primary, en_text
+
+    elif intent == "record_credit":
+        cust = entities.get("customer") or extra_data.get("customer") or "Customer"
+        amt = float(entities.get("amount") or 0.0)
+        new_bal = float(extra_data.get("new_balance") or amt)
+
+        if lang == "kn-IN":
+            primary = f"ದಾಖಲಿಸಲಾಗಿದೆ! {cust} ಅವರ ಖಾತೆಗೆ ₹{amt:.0f} ಉದ್ಧಾರ ಬರೆಯಲಾಗಿದೆ. ಒಟ್ಟು ಬಾಕಿ: ₹{new_bal:.0f}."
+        elif lang == "hi-IN":
+            primary = f"दर्ज किया गया! {cust} के खाते में ₹{amt:.0f} उधार लिखा गया। कुल बकाया: ₹{new_bal:.0f}।"
+        elif lang == "ta-IN":
+            primary = f"பதிவு செய்யப்பட்டது! {cust} அவர்களுக்கு ₹{amt:.0f} கடன் எழுதப்பட்டது. மொத்த பாக்கி: ₹{new_bal:.0f}."
+        return primary, en_text
+
+    elif intent == "record_expense" and "items_restocked" in extra_data:
+        items = extra_data.get("items_restocked", [])
+        parts = []
+        for i in items:
+            p_name = localize_name(i.get("product", ""), lang)
+            p_unit = localize_unit(i.get("unit", "pcs"), lang)
+            parts.append(f"{i['qty']:g} {p_unit} {p_name}")
+        joined = f" {and_word} ".join(parts) if len(parts) == 2 else (", ".join(parts[:-1]) + f" {and_word} " + parts[-1]) if len(parts) > 2 else (parts[0] if parts else "")
+
+        if lang == "kn-IN":
+            primary = f"ಸ್ಟಾಕ್ ಬಂತು! {joined} ಸೇರಿಸಲಾಗಿದೆ. ಸ್ಟಾಕ್ ನವೀಕರಿಸಲಾಗಿದೆ."
+        elif lang == "hi-IN":
+            primary = f"स्टॉक आ गया! {joined} जोड़ा गया। स्टॉक अपडेट हुआ।"
+        elif lang == "ta-IN":
+            primary = f"சரக்கு வந்தது! {joined} சேர்க்கப்பட்டது. இருப்பு புதுப்பிக்கப்பட்டது."
+        return primary, en_text
+
+    elif intent == "check_stock":
+        item = extra_data.get("item", {})
+        if item:
+            p_name = localize_name(item.get("name"), lang)
+            p_unit = localize_unit(item.get("unit"), lang)
+            qty = item.get("quantity", 0)
+            sp = item.get("selling_price", 0)
+            is_low = qty <= item.get("min_stock_alert", 5)
+
+            if lang == "kn-IN":
+                primary = f"{p_name}: {qty:g} {p_unit} ಸ್ಟಾಕ್‌ನಲ್ಲಿದೆ (ದರ ₹{sp:.0f}/{p_unit}){t['stock_low'] if is_low else ''}."
+            elif lang == "hi-IN":
+                primary = f"{p_name}: {qty:g} {p_unit} स्टॉक में उपलब्ध है (दर ₹{sp:.0f}/{p_unit}){t['stock_low'] if is_low else ''}।"
+            elif lang == "ta-IN":
+                primary = f"{p_name}: {qty:g} {p_unit} இருப்பு உள்ளது (விலை ₹{sp:.0f}/{p_unit}){t['stock_low'] if is_low else ''}."
+            return primary, en_text
+        return en_text, None
+
+    elif intent == "daily_summary":
+        s = extra_data.get("sales", 0)
+        p = extra_data.get("estimated_profit", 0)
+        u = extra_data.get("udhaar", 0)
+        if lang == "kn-IN":
+            primary = f"ಇಂದಿನ ಲೆಕ್ಕ: ಒಟ್ಟು ಮಾರಾಟ ₹{s:.0f}, ಅಂದಾಜು ಲಾಭ ₹{p:.0f}, ಉದ್ಧಾರ ₹{u:.0f}."
+        elif lang == "hi-IN":
+            primary = f"आज का हिसाब: कुल बिक्री ₹{s:.0f}, अनुमानित मुनाफ़ा ₹{p:.0f}, नया उधार ₹{u:.0f}।"
+        elif lang == "ta-IN":
+            primary = f"இன்றைய கணக்கு: விற்பனை ₹{s:.0f}, மதிப்பிடப்பட்ட லாபம் ₹{p:.0f}, கடன் ₹{u:.0f}."
+        return primary, en_text
+
+    elif intent == "check_balance":
+        cust = extra_data.get("customer", {})
+        c_name = cust.get("name") or entities.get("customer") or "Customer"
+        bal = float(cust.get("balance", 0.0))
+        lim = float(cust.get("credit_limit", 2000.0))
+        if lang == "kn-IN":
+            primary = f"{c_name} ಅವರ ಬಾಕಿ ಮೊತ್ತ ₹{bal:.0f} (ಸಾಲ ಮಿತಿ: ₹{lim:.0f})."
+        elif lang == "hi-IN":
+            primary = f"{c_name} का कुल उधार बकाया ₹{bal:.0f} है (क्रेडिट सीमा: ₹{lim:.0f})।"
+        elif lang == "ta-IN":
+            primary = f"{c_name} அவர்களின் நிலுவைத் தொகை ₹{bal:.0f} (கடன் வரம்பு: ₹{lim:.0f})."
+        return primary, en_text
+
+    elif intent == "clarification":
+        if lang == "kn-IN":
+            primary = f"ದಯವಿಟ್ಟು ಸ್ಪಷ್ಟಪಡಿಸಿ: {en_text}"
+        elif lang == "hi-IN":
+            primary = f"कृपया स्पष्ट करें: {en_text}"
+        elif lang == "ta-IN":
+            primary = f"தயவுசெய்து தெளிவுபடுத்தவும்: {en_text}"
+        return primary, en_text
+
+    return en_text, None
+
 @app.post("/api/voice/process")
 def process_voice_query(req: VoiceQueryRequest):
     """
@@ -536,25 +737,31 @@ def process_voice_query(req: VoiceQueryRequest):
     """
     query_text = req.text.strip()
     role = req.role or "owner"
+    preferred_lang = getattr(req, "preferred_lang", None) or req.language or "en-IN"
 
     # Step 1: Parse query through Hybrid NLP layer
     parsed = nlp_engine.process_query(
         query_text,
-        language=req.language or "en-IN",
+        language=preferred_lang,
         pending_context=req.pending_context
     )
 
     # Step 2: If clarification is needed, return question immediately (Never guess uncertain values!)
     if parsed.get("requires_clarification"):
+        clarification_msg = parsed.get("clarification_question", "Could you please clarify?")
+        c_primary, c_sub = format_multilingual_response("clarification", clarification_msg, preferred_lang, parsed.get("entities", {}), {})
         return {
             "query": query_text,
             "intent": parsed.get("intent"),
             "entities": parsed.get("entities", {}),
             "confidence": parsed.get("confidence", 0.8),
             "requires_clarification": True,
-            "clarification_question": parsed.get("clarification_question"),
+            "clarification_question": c_primary,
+            "clarification_subtitle": c_sub,
             "pending_context": parsed.get("pending_context"),
-            "response_text": parsed.get("clarification_question"),
+            "response_text": c_primary,
+            "response_subtitle": c_sub,
+            "preferred_lang": preferred_lang,
             "action_executed": False
         }
 
@@ -610,6 +817,7 @@ def process_voice_query(req: VoiceQueryRequest):
 
                     c.execute("UPDATE inventory SET quantity=? WHERE id=?", (new_qty, inv_item["id"]))
                     items_sold_detail.append({
+                        "id": inv_item["id"],
                         "product": inv_item["name"],
                         "qty": qty,
                         "unit": inv_item["unit"],
@@ -637,12 +845,21 @@ def process_voice_query(req: VoiceQueryRequest):
             total_sale_amt = float(stated_amount) if stated_amount else computed_total
             details = f"Sold {', '.join(details_parts)} (₹{total_sale_amt:.0f})"
 
-            c.execute("""
-                INSERT INTO transactions (type, amount, details, customer_id, timestamp, role, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, ("sale", total_sale_amt, details, None, now_str, role, "completed"))
+            reversal_data = {
+                "action": "sale",
+                "items": [{"id": it["id"], "qty": it["qty"]} for it in items_sold_detail if it.get("id")]
+            }
+            reversal_json = json.dumps(reversal_data)
 
-            log_audit(role, "RECORD_SALE", "TRANSACTION", str(c.lastrowid), details, conn=conn)
+            c.execute("""
+                INSERT INTO transactions (type, amount, details, customer_id, timestamp, role, status, reversal_info)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, ("sale", total_sale_amt, details, None, now_str, role, "completed", reversal_json))
+            tx_id = c.lastrowid
+
+            log_audit(role, "RECORD_SALE", "TRANSACTION", str(tx_id), details, conn=conn)
+            extra_data["transaction_id"] = tx_id
+            extra_data["can_undo"] = True
 
             if len(items_sold_detail) == 1 and items_sold_detail[0]["stock_after"] is not None:
                 extra_data["remaining_stock"] = items_sold_detail[0]["stock_after"]
@@ -692,12 +909,22 @@ def process_voice_query(req: VoiceQueryRequest):
             c.execute("UPDATE customers SET balance=?, last_transaction_at=? WHERE id=?", (new_balance, now_str, cust_id))
 
             details = f"Udhaar: ₹{amount} to {customer_name} ({f'{qty} {prod_name}' if prod_name else 'Khata entry'})"
+            reversal_data = {
+                "action": "credit",
+                "customer_id": cust_id,
+                "amount": amount
+            }
+            reversal_json = json.dumps(reversal_data)
+
             c.execute("""
-                INSERT INTO transactions (type, amount, details, customer_id, timestamp, role, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, ("credit_issued", amount, details, cust_id, now_str, role, "completed"))
+                INSERT INTO transactions (type, amount, details, customer_id, timestamp, role, status, reversal_info)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, ("credit_issued", amount, details, cust_id, now_str, role, "completed", reversal_json))
+            tx_id = c.lastrowid
 
             log_audit(role, "RECORD_CREDIT", "CUSTOMER", str(cust_id), details, conn=conn)
+            extra_data["transaction_id"] = tx_id
+            extra_data["can_undo"] = True
 
             warning_note = ""
             if new_balance > cust_limit:
@@ -727,14 +954,23 @@ def process_voice_query(req: VoiceQueryRequest):
             else:
                 new_balance = max(0.0, cust["balance"] - amount)
                 c.execute("UPDATE customers SET balance=?, last_transaction_at=? WHERE id=?", (new_balance, now_str, cust["id"]))
+                reversal_data = {
+                    "action": "settle_credit",
+                    "customer_id": cust["id"],
+                    "amount": amount
+                }
+                reversal_json = json.dumps(reversal_data)
+
                 c.execute("""
-                    INSERT INTO transactions (type, amount, details, customer_id, timestamp, role, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                """, ("credit_payment", amount, f"Repayment of ₹{amount} by {cust['name']}", cust["id"], now_str, role, "completed"))
+                    INSERT INTO transactions (type, amount, details, customer_id, timestamp, role, status, reversal_info)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, ("credit_payment", amount, f"Repayment of ₹{amount} by {cust['name']}", cust["id"], now_str, role, "completed", reversal_json))
+                tx_id = c.lastrowid
                 log_audit(role, "CREDIT_PAYMENT", "CUSTOMER", str(cust["id"]), f"Repayment of ₹{amount}. New balance: ₹{new_balance}", conn=conn)
                 response_text = f"Received ₹{amount:.0f} from {cust['name']}. Remaining udhaar balance is ₹{new_balance:.0f}."
                 extra_data["new_balance"] = new_balance
-                extra_data["new_balance"] = new_balance
+                extra_data["transaction_id"] = tx_id
+                extra_data["can_undo"] = True
 
         elif intent == "check_stock":
             prod_name = entities.get("product")
@@ -807,11 +1043,20 @@ def process_voice_query(req: VoiceQueryRequest):
                 details = f"Restocked +{qty:g} {inv_item['unit']} of {inv_item['name']}"
                 if total_cost > 0:
                     details += f" (₹{total_cost:.0f})"
+                reversal_data = {
+                    "action": "restock",
+                    "items": [{"id": inv_item["id"], "qty": qty}]
+                }
+                reversal_json = json.dumps(reversal_data)
+
                 c.execute("""
-                    INSERT INTO transactions (type, amount, details, customer_id, timestamp, role, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                """, ("purchase", total_cost, details, None, now_str, role, "completed"))
+                    INSERT INTO transactions (type, amount, details, customer_id, timestamp, role, status, reversal_info)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, ("purchase", total_cost, details, None, now_str, role, "completed", reversal_json))
+                tx_id = c.lastrowid
                 log_audit(role, "RESTOCK_INVENTORY", "INVENTORY", str(inv_item["id"]), details, conn=conn)
+                extra_data["transaction_id"] = tx_id
+                extra_data["can_undo"] = True
                 extra_data["items_restocked"] = [{
                     "product": inv_item["name"],
                     "qty": qty,
@@ -841,6 +1086,8 @@ def process_voice_query(req: VoiceQueryRequest):
     finally:
         conn.close()
 
+    primary_text, subtitle_text = format_multilingual_response(intent, response_text, preferred_lang, entities, extra_data)
+
     return {
         "query": query_text,
         "intent": intent,
@@ -849,9 +1096,133 @@ def process_voice_query(req: VoiceQueryRequest):
         "requires_clarification": False,
         "clarification_question": None,
         "pending_context": None,
-        "response_text": response_text,
+        "response_text": primary_text,
+        "response_subtitle": subtitle_text,
+        "preferred_lang": preferred_lang,
         "action_executed": action_executed,
         "extra_data": extra_data
+    }
+
+# ==========================================
+# 1-TAP UNDO & LIVE COUNTER SNAPSHOT ENDPOINTS
+# ==========================================
+
+@app.post("/api/transactions/{transaction_id}/undo")
+def undo_transaction(transaction_id: int, role: str = "owner"):
+    """
+    1-Tap Undo: Reverts the exact inventory/balance changes recorded by this transaction
+    and sets its status to 'undone'.
+    """
+    conn = get_connection()
+    c = conn.cursor()
+    try:
+        c.execute("SELECT * FROM transactions WHERE id=?", (transaction_id,))
+        tx = c.fetchone()
+        if not tx:
+            raise HTTPException(status_code=404, detail="Transaction not found")
+        if tx["status"] == "undone":
+            raise HTTPException(status_code=400, detail="Transaction has already been undone")
+
+        rev_info_raw = tx["reversal_info"]
+        rev_info = json.loads(rev_info_raw) if rev_info_raw else None
+        undo_summary_parts = []
+
+        if rev_info:
+            action = rev_info.get("action")
+            if action == "sale":
+                # Restore stock back to inventory
+                for it in rev_info.get("items", []):
+                    c.execute("UPDATE inventory SET quantity = quantity + ? WHERE id=?", (it["qty"], it["id"]))
+                    c.execute("SELECT name, quantity, unit FROM inventory WHERE id=?", (it["id"],))
+                    inv_row = c.fetchone()
+                    if inv_row:
+                        undo_summary_parts.append(f"{inv_row['name']} (+{it['qty']:g} restored -> {inv_row['quantity']:g} {inv_row['unit']})")
+
+            elif action == "credit":
+                # Deduct credit back from customer's udhaar balance
+                cust_id = rev_info.get("customer_id")
+                amt = float(rev_info.get("amount", 0.0))
+                c.execute("UPDATE customers SET balance = MAX(0.0, balance - ?) WHERE id=?", (amt, cust_id))
+                c.execute("SELECT name, balance FROM customers WHERE id=?", (cust_id,))
+                cust_row = c.fetchone()
+                if cust_row:
+                    undo_summary_parts.append(f"{cust_row['name']} credit reversed by ₹{amt:.0f} (Balance: ₹{cust_row['balance']:.0f})")
+
+            elif action == "settle_credit":
+                # Add back repayment to customer balance
+                cust_id = rev_info.get("customer_id")
+                amt = float(rev_info.get("amount", 0.0))
+                c.execute("UPDATE customers SET balance = balance + ? WHERE id=?", (amt, cust_id))
+                c.execute("SELECT name, balance FROM customers WHERE id=?", (cust_id,))
+                cust_row = c.fetchone()
+                if cust_row:
+                    undo_summary_parts.append(f"{cust_row['name']} repayment reversed by ₹{amt:.0f} (Balance: ₹{cust_row['balance']:.0f})")
+
+            elif action == "restock":
+                # Deduct the restocked quantity
+                for it in rev_info.get("items", []):
+                    c.execute("UPDATE inventory SET quantity = MAX(0.0, quantity - ?) WHERE id=?", (it["qty"], it["id"]))
+                undo_summary_parts.append(f"Restock reversed for {len(rev_info.get('items', []))} items")
+
+        undo_details = "; ".join(undo_summary_parts) if undo_summary_parts else tx["details"]
+        c.execute("UPDATE transactions SET status='undone' WHERE id=?", (transaction_id,))
+        log_audit(role, "UNDO_TRANSACTION", "TRANSACTION", str(transaction_id), f"Undone #{transaction_id}: {undo_details}", conn=conn)
+        conn.commit()
+
+        return {
+            "success": True,
+            "transaction_id": transaction_id,
+            "message": f"Undone successfully! {undo_details}".strip(),
+            "status": "undone"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        conn.rollback()
+        logger.error(f"Error undoing transaction: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        conn.close()
+
+@app.post("/api/transactions/undo-last")
+def undo_last_transaction(role: str = "owner"):
+    """Undoes the most recent active completed transaction with reversal info."""
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id FROM transactions WHERE status='completed' AND reversal_info IS NOT NULL ORDER BY id DESC LIMIT 1")
+    row = c.fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="No undoable transaction found")
+    return undo_transaction(row["id"], role=role)
+
+@app.get("/api/counter-snapshot")
+def get_counter_snapshot():
+    """Returns top 3 low-stock / critical items and top 3 khata customers."""
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("""
+        SELECT id, name, local_name, category, quantity, unit, selling_price, min_stock_alert,
+               CASE WHEN quantity <= min_stock_alert THEN 1 ELSE 0 END as is_low
+        FROM inventory
+        ORDER BY is_low DESC, quantity ASC
+        LIMIT 3
+    """)
+    stock_watch = [dict(r) for r in c.fetchall()]
+
+    c.execute("""
+        SELECT id, name, phone, credit_limit, balance, last_transaction_at
+        FROM customers
+        WHERE balance > 0
+        ORDER BY balance DESC
+        LIMIT 3
+    """)
+    khata_watch = [dict(r) for r in c.fetchall()]
+    conn.close()
+
+    return {
+        "stock_watch": stock_watch,
+        "khata_watch": khata_watch
     }
 
 # ==========================================

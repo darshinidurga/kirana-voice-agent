@@ -66,9 +66,15 @@ def init_db():
         timestamp TEXT NOT NULL,
         role TEXT DEFAULT 'owner',
         status TEXT DEFAULT 'completed',
+        reversal_info TEXT,
         FOREIGN KEY(customer_id) REFERENCES customers(id)
     );
     """)
+
+    try:
+        cursor.execute("ALTER TABLE transactions ADD COLUMN reversal_info TEXT;")
+    except Exception:
+        pass
 
     # Audit Logs
     cursor.execute("""
